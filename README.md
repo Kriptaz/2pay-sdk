@@ -64,8 +64,9 @@ the `release` environment. No one publishes from a laptop.
   `npm audit signatures` checks it, and the package page links to the commit and the run.
 - **Maven Central:** every file is signed with the 2Pay SDK key, fingerprint
   `E243 7245 C0F4 04FD BF3B  D4A9 5375 E641 24A6 A5EE` (on keyserver.ubuntu.com).
-- **NuGet:** published through trusted publishing; the package has Source Link to this
-  repository's commit.
+- **NuGet:** staged through trusted publishing and restorable only after a maintainer
+  promotes it on nuget.org ([staged publishing](https://devblogs.microsoft.com/dotnet/nuget-staged-publishing/));
+  the package has Source Link to this repository's commit.
 - **All three:** the files the workflow built carry a GitHub build provenance attestation:
   `gh attestation verify <file> --repo Kriptaz/2pay-sdk`.
 
@@ -93,8 +94,8 @@ Raise the SDK's version (and its `SDK_VERSION` constant) and add a CHANGELOG ent
 request. After it is merged, a maintainer runs **Actions > Release > Run workflow** with the
 SDK, or pushes its tag (`typescript-v<version>`, `java-v<version>`, `dotnet-v<version>`); the
 version must equal the SDK's own, and each version is published once. The run waits for a
-reviewer of the `release` environment, then tests, builds, attests and publishes (npm:
-stages, and a maintainer approves the staged version on npmjs.com). See
+reviewer of the `release` environment, then tests, builds, attests and publishes (npm and
+NuGet: stages, and a maintainer approves the staged version on npmjs.com or nuget.org). See
 [CONTRIBUTING.md](CONTRIBUTING.md) for the rest.
 
 ## Security

@@ -122,6 +122,13 @@ jobs:
       - run: dotnet pack src/TwoPay.Sdk -c Release --no-build -o artifacts
       # The README's examples, built against the packed package as a partner would use it.
       - run: dotnet build smoke -p:SmokePackage=true
+      # The release stages the package with the .NET 11 SDK's dotnet package stage push
+      # (release.yml); this checks that the command is there.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 11.0.x
+      - name: Staging command
+        run: dotnet package stage push --help
 
   result:
     # The single required check: green only when every job above passed.
