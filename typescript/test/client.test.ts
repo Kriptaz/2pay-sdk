@@ -68,7 +68,7 @@ describe("signed requests", () => {
     for (const r of signed) {
       expect(r.headers["x-api-key"]).toBe(api.apiKey);
       expect(Math.abs(Number(r.headers["x-timestamp"]) - Date.now())).toBeLessThan(5_000);
-      expect(r.headers["user-agent"]).toMatch(new RegExp(`^2pay-sdk-typescript/${SDK_VERSION.replace(/\./g, "\\.")} `));
+      expect(String(r.headers["user-agent"]).startsWith(`2pay-sdk-typescript/${SDK_VERSION} `)).toBe(true);
     }
     expect(api.requests[2]!.url).toBe("/v1/orders?status=completed&limit=5");
   });
