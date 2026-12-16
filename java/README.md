@@ -12,11 +12,11 @@ orders idempotent, verifies webhooks and gives you typed results and typed excep
 <dependency>
   <groupId>az.2pay</groupId>
   <artifactId>twopay-sdk</artifactId>
-  <version>1.0.0</version>
+  <version>1.0.1</version>
 </dependency>
 ```
 
-Gradle: `implementation("az.2pay:twopay-sdk:1.0.0")`.
+Gradle: `implementation("az.2pay:twopay-sdk:1.0.1")`.
 
 > Keep the API secret on your servers. Never ship it in a browser, a mobile app or a
 > repository: load it from a secrets manager or an environment variable.

@@ -96,6 +96,15 @@ jobs:
       # Compiles with -Werror, runs the tests, and builds the jar, sources and javadoc that a
       # release uploads.
       - run: mvn -B -ntp verify
+      # Maven needs a version in the install lines, so both READMEs must show the pom's.
+      - name: READMEs show the pom's version
+        if: matrix.java == 25
+        run: |
+          version=$(grep -m1 -oP '(?<=<version>)[^<]+' pom.xml)
+          for needle in "<version>${version}</version>" "az.2pay:twopay-sdk:${version}"; do
+            grep -qF "$needle" README.md || { echo "::error file=java/README.md::missing ${needle}"; exit 1; }
+          done
+          grep -qF "<version>${version}</version>" ../README.md || { echo "::error file=README.md::missing <version>${version}</version>"; exit 1; }
 
   dotnet:
     name: .NET SDK (.NET 8 and 10)
