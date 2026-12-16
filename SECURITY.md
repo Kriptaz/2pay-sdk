@@ -35,8 +35,9 @@ published:
   SDKs, CodeQL); history cannot be rewritten, and release tags cannot be moved or deleted.
 - Releases are built and published only by `.github/workflows/release.yml`, in the `release`
   environment, after a maintainer approves the run. npm and NuGet accept them through trusted
-  publishing (short-lived OIDC credentials, no stored registry keys); npm takes only a staged
-  version, which a maintainer approves with two-factor authentication; Maven Central files are
+  publishing (short-lived OIDC credentials, no stored registry keys) and take only a staged
+  version, which a maintainer approves on npmjs.com or nuget.org with two-factor
+  authentication; Maven Central files are
   signed with the 2Pay SDK key (fingerprint `E243 7245 C0F4 04FD BF3B  D4A9 5375 E641 24A6 A5EE`).
 - Every published file has a build provenance attestation:
   `gh attestation verify <file> --repo Kriptaz/2pay-sdk`. npm packages also carry npm

@@ -14,7 +14,9 @@ name: Release
 # stored at all; Maven Central takes a user token and the GPG signing key, kept as the
 # environment's secrets. npm's trusted publisher allows staging only: the job stages the
 # version (npm stage publish), and a maintainer approves it on npmjs.com with two-factor
-# authentication before anyone can install it.
+# authentication before anyone can install it. NuGet's policy, likewise, allows staging only:
+# the job stages the package (dotnet package stage push), and a maintainer promotes it on
+# nuget.org.
 #
 # Each job checks the version (the tag's must be the SDK's own, and a version is published
 # once), runs the SDK's tests again, builds the files, records a build provenance
@@ -260,14 +262,28 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dotnet/artifacts/TwoPay.Sdk.*nupkg
-      # A one-hour key for this push, given for this workflow's OIDC token.
+      # Staging needs the .NET 11 SDK; it is installed only now, so the build and the tests
+      # above ran on .NET 10 as in CI.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 11.0.x
+      # A one-hour key for this upload, given for this workflow's OIDC token. The policy on
+      # nuget.org allows staging only.
       - name: NuGet login
         id: login
         uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
         with:
           user: ${{ secrets.NUGET_USER }}
-      # The package and its symbols (.snupkg) go up together.
-      - name: Publish
+      # Staged, not published: the package and its symbols (.snupkg) wait on nuget.org, out of
+      # search and restore, until a maintainer promotes them there.
+      - name: Stage
         env:
           NUGET_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
-        run: dotnet nuget push "artifacts/*.nupkg" --api-key "$NUGET_KEY" --source https://api.nuget.org/v3/index.json
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/TwoPay.Sdk/TwoPay.Sdk.csproj)
+          dotnet package stage push "artifacts/TwoPay.Sdk.${version}.nupkg" --api-key "$NUGET_KEY" --source https://api.nuget.org/v3/index.json
+          {
+            echo "### TwoPay.Sdk ${version} is staged"
+            echo
+            echo "Promote it on nuget.org (signed in with two-factor authentication). Until then nobody can restore it."
+          } >> "$GITHUB_STEP_SUMMARY"
