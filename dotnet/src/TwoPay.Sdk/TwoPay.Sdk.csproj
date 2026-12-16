@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>TwoPay.Sdk</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>12</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+
+    <PackageId>TwoPay.Sdk</PackageId>
+    <Version>1.0.1</Version>
+    <Authors>2Pay</Authors>
+    <Company>2Pay</Company>
+    <Product>2Pay SDK for .NET</Product>
+    <Copyright>Copyright (c) 2026 2Pay</Copyright>
+    <Description>Official .NET SDK for the 2Pay B2B API: buy and sell USDT for AZN with signed requests, idempotent orders and verified webhooks.</Description>
+    <PackageTags>2pay;usdt;azn;b2b;payments;api;sdk</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://app.2pay.az/docs#sdks</PackageProjectUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageReleaseNotes>https://github.com/Kriptaz/2pay-sdk/blob/main/dotnet/CHANGELOG.md</PackageReleaseNotes>
+    <RepositoryUrl>https://github.com/Kriptaz/2pay-sdk</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <!-- Source Link: the package records the commit it was built from, and debuggers fetch
+         the matching source from the public repository. -->
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+    <InternalsVisibleTo Include="TwoPay.Sdk.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,260 @@
+name: Release
+
+# Publishes one SDK to its registry. Runs when its tag is pushed, or by hand on main
+# (Actions > Release > Run workflow) with the SDK to publish:
+#
+#   typescript-v1.0.2  → npm, @2pay/sdk
+#   java-v1.0.1        → Maven Central, az.2pay:twopay-sdk
+#   dotnet-v1.0.1      → NuGet, TwoPay.Sdk
+#
+# Every job runs in the "release" environment: it waits until a required reviewer approves
+# the run, it may only run from main or a release tag, and it alone can read the release
+# secrets. npm and NuGet trust this file through GitHub's OIDC token (trusted publishing,
+# bound to this repository, release.yml and the release environment), so no registry key is
+# stored at all; Maven Central takes a user token and the GPG signing key, kept as the
+# environment's secrets.
+#
+# Each job checks the version (the tag's must be the SDK's own, and a version is published
+# once), runs the SDK's tests again, builds the files, records a build provenance
+# attestation for them (gh attestation verify <file> --repo Kriptaz/2pay-sdk) and publishes
+# those same files. No dependency caches here: a release builds from a clean runner.
+on:
+  push:
+    tags:
+      - "typescript-v*"
+      - "java-v*"
+      - "dotnet-v*"
+  workflow_dispatch:
+    inputs:
+      sdk:
+        description: SDK to publish (its current version)
+        type: choice
+        options: [typescript, java, dotnet]
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  typescript:
+    name: npm (@2pay/sdk)
+    if: >-
+      github.repository == 'Kriptaz/2pay-sdk' &&
+      (startsWith(github.ref, 'refs/tags/typescript-v') || (inputs.sdk == 'typescript' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: release
+      url: https://www.npmjs.com/package/@2pay/sdk
+    permissions:
+      contents: read
+      # Trusted publishing and npm provenance, and the attestation.
+      id-token: write
+      attestations: write
+    defaults:
+      run:
+        working-directory: typescript
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      # Trusted publishing needs npm 11.5.1 or later: Node 24's own npm, nothing installed
+      # on the side.
+      - name: npm
+        run: |
+          npm --version
+          node -e 'const [a, b, c] = process.argv[1].split(".").map(Number); process.exit(a > 11 || (a === 11 && (b > 5 || (b === 5 && c >= 1))) ? 0 : 1)' "$(npm --version)" \
+            || { echo "::error::npm $(npm --version) is older than 11.5.1, which trusted publishing needs."; exit 1; }
+      - name: Version
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          if [ "${GITHUB_REF_TYPE}" = tag ] && [ "${GITHUB_REF_NAME}" != "typescript-v${version}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${version}."
+            exit 1
+          fi
+          if npm view "@2pay/sdk@${version}" version >/dev/null 2>&1; then
+            echo "::error::@2pay/sdk ${version} is already on npm. Raise the version in package.json and src/version.ts."
+            exit 1
+          fi
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run smoke
+      - name: Pack
+        run: |
+          mkdir -p ../release
+          npm pack --pack-destination ../release
+          ls -l ../release
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/2pay-sdk-*.tgz
+      - name: Publish
+        run: npm publish ../release/2pay-sdk-*.tgz --provenance --access public
+
+  java:
+    name: Maven Central (az.2pay:twopay-sdk)
+    if: >-
+      github.repository == 'Kriptaz/2pay-sdk' &&
+      (startsWith(github.ref, 'refs/tags/java-v') || (inputs.sdk == 'java' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    # Central validates the bundle and then publishes it; the job waits until it is public.
+    timeout-minutes: 60
+    environment:
+      name: release
+      url: https://central.sonatype.com/artifact/az.2pay/twopay-sdk
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    defaults:
+      run:
+        working-directory: java
+    env:
+      # A user token from central.sonatype.com (View Account > Generate User Token) of the
+      # account that verified the az.2pay namespace, and the ASCII-armored signing key with its
+      # passphrase, whose public key is on keyserver.ubuntu.com. All four are secrets of the
+      # release environment.
+      MAVEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
+      MAVEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
+      MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+      HAS_GPG_KEY: ${{ secrets.GPG_PRIVATE_KEY != '' }}
+    steps:
+      - name: Secrets
+        run: |
+          missing=""
+          [ -n "$MAVEN_USERNAME" ] || missing="$missing CENTRAL_TOKEN_USERNAME"
+          [ -n "$MAVEN_PASSWORD" ] || missing="$missing CENTRAL_TOKEN_PASSWORD"
+          [ "$HAS_GPG_KEY" = true ] || missing="$missing GPG_PRIVATE_KEY"
+          [ -n "$MAVEN_GPG_PASSPHRASE" ] || missing="$missing GPG_PASSPHRASE"
+          if [ -n "$missing" ]; then
+            echo "::error::Add the release environment's secrets:$missing, then run this again."
+            exit 1
+          fi
+        # Before the checkout the SDK's folder does not exist yet.
+        working-directory: .
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+          server-id: central
+          server-username: MAVEN_USERNAME
+          server-password: MAVEN_PASSWORD
+          gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
+          gpg-passphrase: MAVEN_GPG_PASSPHRASE
+      # Central checks each signature against the public key on a key server and fails the
+      # whole deployment if it cannot find it, so stop here, before anything is uploaded; and
+      # only the 2Pay SDK key may sign. A key sent minutes ago can still be missing for
+      # Central: run this again later.
+      - name: Signing key
+        env:
+          EXPECTED: E2437245C0F404FDBF3BD4A95375E64124A6A5EE
+        run: |
+          fpr=$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')
+          echo "Signing key: ${fpr}"
+          if [ "$fpr" != "$EXPECTED" ]; then
+            echo "::error::GPG_PRIVATE_KEY is the key ${fpr}, not the 2Pay SDK key ${EXPECTED} that README.md names."
+            exit 1
+          fi
+          if ! curl -fsS "https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0x${fpr}" | grep -q "BEGIN PGP PUBLIC KEY BLOCK"; then
+            echo "::error::The public key ${fpr} is not on keyserver.ubuntu.com. On the computer that made it, run: gpg --keyserver hkps://keyserver.ubuntu.com --send-keys ${fpr}"
+            exit 1
+          fi
+      - name: Version
+        run: |
+          version=$(mvn -B -ntp -q help:evaluate -Dexpression=project.version -DforceStdout)
+          if [ "${GITHUB_REF_TYPE}" = tag ] && [ "${GITHUB_REF_NAME}" != "java-v${version}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match pom.xml version ${version}."
+            exit 1
+          fi
+          if curl -fsI "https://repo1.maven.org/maven2/az/2pay/twopay-sdk/${version}/twopay-sdk-${version}.pom" >/dev/null; then
+            echo "::error::az.2pay:twopay-sdk ${version} is already on Maven Central. Raise the version in pom.xml and Version.java."
+            exit 1
+          fi
+      # Tests, signs every file and uploads the bundle (the release profile in pom.xml).
+      - run: mvn -B -ntp -P release deploy
+      # The jar, sources and javadoc that were just uploaded.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: java/target/twopay-sdk-*.jar
+
+  dotnet:
+    name: NuGet (TwoPay.Sdk)
+    if: >-
+      github.repository == 'Kriptaz/2pay-sdk' &&
+      (startsWith(github.ref, 'refs/tags/dotnet-v') || (inputs.sdk == 'dotnet' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: release
+      url: https://www.nuget.org/packages/TwoPay.Sdk
+    permissions:
+      contents: read
+      # nuget.org trusted publishing, and the attestation.
+      id-token: write
+      attestations: write
+    defaults:
+      run:
+        working-directory: dotnet
+    env:
+      # The nuget.org user name (profile name, not the email) of whoever made the Trusted
+      # Publishing policy for Kriptaz/2pay-sdk, release.yml, environment release.
+      NUGET_USER: ${{ secrets.NUGET_USER }}
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - name: Secrets
+        run: |
+          if [ -z "$NUGET_USER" ]; then
+            echo "::error::Add the release environment's secret NUGET_USER (with a nuget.org Trusted Publishing policy for this workflow), then run this again."
+            exit 1
+          fi
+        working-directory: .
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - name: Version
+        run: |
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' src/TwoPay.Sdk/TwoPay.Sdk.csproj)
+          if [ "${GITHUB_REF_TYPE}" = tag ] && [ "${GITHUB_REF_NAME}" != "dotnet-v${version}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match the csproj version ${version}."
+            exit 1
+          fi
+          if curl -fsI "https://api.nuget.org/v3-flatcontainer/twopay.sdk/${version}/twopay.sdk.${version}.nupkg" >/dev/null; then
+            echo "::error::TwoPay.Sdk ${version} is already on NuGet. Raise the version in TwoPay.Sdk.csproj and SdkInfo.cs."
+            exit 1
+          fi
+      - run: dotnet build -c Release
+      - run: dotnet test -c Release --no-build
+      - run: dotnet pack src/TwoPay.Sdk -c Release --no-build -o artifacts
+      - run: dotnet build smoke -p:SmokePackage=true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dotnet/artifacts/TwoPay.Sdk.*nupkg
+      # A one-hour key for this push, given for this workflow's OIDC token.
+      - name: NuGet login
+        id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ secrets.NUGET_USER }}
+      # The package and its symbols (.snupkg) go up together.
+      - name: Publish
+        env:
+          NUGET_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push "artifacts/*.nupkg" --api-key "$NUGET_KEY" --source https://api.nuget.org/v3/index.json

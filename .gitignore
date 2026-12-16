@@ -1,0 +1,12 @@
+# Each SDK's folder has its own .gitignore for its build output.
+/release/
+.DS_Store
+.idea/
+.vscode/
+# Never commit keys: they belong in a secrets manager or the release environment.
+*.asc
+*.gpg
+*.pem
+*.key
+.env
+.env.*

@@ -1,0 +1,87 @@
+{
+  "description": "Signatures every 2Pay SDK and the API itself must agree on (the 2Pay API's own tests check them against the server's signing). Request: X-Signature = hex(HMAC-SHA256(secret, canonical)), canonical = timestamp \\n METHOD \\n path with query as sent \\n hex sha256(body). Webhook: X-2Pay-Signature = hex(HMAC-SHA256(webhook secret, timestamp + \".\" + raw body)). Strings are UTF-8.",
+  "requests": [
+    {
+      "name": "quote with a JSON body",
+      "timestamp": 1760520958410,
+      "method": "POST",
+      "pathWithQuery": "/v1/quotes",
+      "body": "{\"side\":\"buy\",\"amount\":\"1700.00\",\"network\":\"TRC20\"}",
+      "secret": "tps_5b0d8f1e2a7c4936b8e0f3a1d2c4e6f8a0b2c4d6e8f0a1b3",
+      "bodySha256": "317df8cabdf976703c52bb343dbd7d90577a96653dcb6db705cfa2c41cbadcec",
+      "canonical": "1760520958410\nPOST\n/v1/quotes\n317df8cabdf976703c52bb343dbd7d90577a96653dcb6db705cfa2c41cbadcec",
+      "signature": "eeb01694200ee0fdbac16e1592555d9bfe17792e44c958403360c333f3a6bef6"
+    },
+    {
+      "name": "list with a query and no body",
+      "timestamp": 1760520958411,
+      "method": "GET",
+      "pathWithQuery": "/v1/orders?status=completed&limit=20",
+      "body": "",
+      "secret": "tps_5b0d8f1e2a7c4936b8e0f3a1d2c4e6f8a0b2c4d6e8f0a1b3",
+      "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "canonical": "1760520958411\nGET\n/v1/orders?status=completed&limit=20\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "signature": "ecfb4cee5187ca369f32e8a562b0102b12ac352f125c182cf59c446a6f52b6ae"
+    },
+    {
+      "name": "cursor percent-encoded as sent",
+      "timestamp": 1760520958412,
+      "method": "GET",
+      "pathWithQuery": "/v1/orders?limit=50&cursor=MjAyNi0xMi0xNVQxNzowMDowMFo%3D",
+      "body": "",
+      "secret": "tps_5b0d8f1e2a7c4936b8e0f3a1d2c4e6f8a0b2c4d6e8f0a1b3",
+      "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "canonical": "1760520958412\nGET\n/v1/orders?limit=50&cursor=MjAyNi0xMi0xNVQxNzowMDowMFo%3D\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "signature": "9cc4d33c403292177cfd86dba060cb61e8fb08aeed0970d1e29076d276e04a56"
+    },
+    {
+      "name": "clientOrderId with a colon in the path, no body",
+      "timestamp": 1760520958413,
+      "method": "POST",
+      "pathWithQuery": "/v1/orders/inv-2026:12.7_a/cancel",
+      "body": "",
+      "secret": "tps_5b0d8f1e2a7c4936b8e0f3a1d2c4e6f8a0b2c4d6e8f0a1b3",
+      "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "canonical": "1760520958413\nPOST\n/v1/orders/inv-2026:12.7_a/cancel\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "signature": "77b87e88ba2a6b47c3609b4b75edfab5f89cc1f3015ce46f0ad558b8398288db"
+    },
+    {
+      "name": "UTF-8 body (Azerbaijani letters)",
+      "timestamp": 1760520958414,
+      "method": "POST",
+      "pathWithQuery": "/v1/sandbox/orders/3c8f5e2a-91d4-4b6e-a7f0-5d2e8c1b9a46/simulate",
+      "body": "{\"action\":\"reject\",\"reason\":\"Ödəyicinin adı uyğun gəlmir\"}",
+      "secret": "tps_5b0d8f1e2a7c4936b8e0f3a1d2c4e6f8a0b2c4d6e8f0a1b3",
+      "bodySha256": "06cddd46296f18e65169122a6560895fa7b7e8275e648bd61d3eecf3ec90c1cc",
+      "canonical": "1760520958414\nPOST\n/v1/sandbox/orders/3c8f5e2a-91d4-4b6e-a7f0-5d2e8c1b9a46/simulate\n06cddd46296f18e65169122a6560895fa7b7e8275e648bd61d3eecf3ec90c1cc",
+      "signature": "d1470b58c3c0827c867849c8764193577cd27c58088c1c6ab825125e4e602753"
+    },
+    {
+      "name": "lower-case method is signed upper-case",
+      "timestamp": 1760520958415,
+      "method": "post",
+      "pathWithQuery": "/v1/webhooks/test",
+      "body": "",
+      "secret": "tps_5b0d8f1e2a7c4936b8e0f3a1d2c4e6f8a0b2c4d6e8f0a1b3",
+      "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "canonical": "1760520958415\nPOST\n/v1/webhooks/test\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "signature": "67f6e9fa89b7f37ed25c99abaf99fdecb4eeddf083a3e165498bca5e1a423a51"
+    }
+  ],
+  "webhooks": [
+    {
+      "name": "order.updated",
+      "timestamp": 1760520958500,
+      "body": "{\"id\":\"evt_1042\",\"type\":\"order.updated\",\"createdAt\":\"2026-10-15T09:35:58.410Z\",\"data\":{\"status\":\"completed\",\"order\":{\"id\":\"3c8f5e2a-91d4-4b6e-a7f0-5d2e8c1b9a46\",\"clientOrderId\":\"inv-42\",\"status\":\"completed\"}}}",
+      "secret": "whsec_8e1f2d3c4b5a69788796a5b4c3d2e1f0",
+      "signature": "db7afb561d72b6be6cb4f735a8f7cce540e8a756f4709e1a5c616beb02f589b2"
+    },
+    {
+      "name": "ping with UTF-8",
+      "timestamp": 1760520958501,
+      "body": "{\"id\":\"evt_test_9a1b\",\"type\":\"ping\",\"createdAt\":\"2026-10-15T09:35:58.501Z\",\"data\":{},\"note\":\"Bakı\"}",
+      "secret": "whsec_8e1f2d3c4b5a69788796a5b4c3d2e1f0",
+      "signature": "528fa32b0bf6c2abab409531fe26428e8036c6ae0e346b81502dfe4658aabb3f"
+    }
+  ]
+}

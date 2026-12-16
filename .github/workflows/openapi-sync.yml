@@ -1,0 +1,61 @@
+name: OpenAPI sync
+
+# Every day: compares openapi/openapi.yaml with the API's live document
+# (https://api.2pay.az/v1/openapi.yaml, served unsigned). When the API has changed, it pushes
+# the new document to the branch openapi-sync, opens (or updates) a pull request, and starts
+# CI on that branch, whose contract tests then show what each SDK must follow. A pull request
+# opened by this workflow does not start CI by itself, which is why it is started here.
+# The repository's Actions settings must allow GitHub Actions to create pull requests.
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: openapi-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Compare with the live API
+    if: github.repository == 'Kriptaz/2pay-sdk'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Fetch the live document
+        run: |
+          curl -fsS --max-time 30 -o /tmp/openapi.yaml https://api.2pay.az/v1/openapi.yaml
+          # Only an OpenAPI document replaces the copy, never an error page.
+          head -n 1 /tmp/openapi.yaml | grep -q '^openapi: 3\.' || { echo "::error::The answer is not an OpenAPI document."; exit 1; }
+          cp /tmp/openapi.yaml openapi/openapi.yaml
+      - name: Pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- openapi/openapi.yaml; then
+            echo "The copy matches the live API."
+            exit 0
+          fi
+          version=$(sed -n 's/^  version: "\(.*\)"$/\1/p' openapi/openapi.yaml | head -n 1)
+          gh auth setup-git
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C openapi-sync
+          git commit -am "OpenAPI: the live API's document (${version})"
+          git push --force origin openapi-sync
+          if [ -z "$(gh pr list --head openapi-sync --state open --json number --jq '.[].number')" ]; then
+            gh pr create --head openapi-sync --base main \
+              --title "OpenAPI: follow the live API (${version})" \
+              --body "The API's live document (https://api.2pay.az/v1/openapi.yaml) differs from openapi/openapi.yaml. CI shows which SDKs must change: each one's operations, types and enums, its API_VERSION, its own version and its CHANGELOG."
+          fi
+          gh workflow run ci.yml --ref openapi-sync

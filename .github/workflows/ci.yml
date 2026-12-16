@@ -1,0 +1,139 @@
+name: CI
+
+# Every SDK's tests on every pull request and on main. Each SDK's tests sign against an
+# in-process API that checks signatures like 2Pay's gateway, check the shared vectors in
+# testdata/ and compare every operation, enum and type with openapi/openapi.yaml.
+# "CI result" is the one check the main branch's ruleset requires. Nothing here publishes:
+# releases go out through release.yml.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  merge_group:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  typescript:
+    name: TypeScript SDK (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    defaults:
+      run:
+        working-directory: typescript
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: typescript/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      # The packed package, installed in an empty project: require(), import, and its types
+      # under nodenext, commonjs and bundler resolution.
+      - run: npm run smoke
+
+  typescript-node20:
+    # The test runner needs Node 22, so on Node 20 (the oldest the package supports) the
+    # built package is packed, installed and used from JavaScript and TypeScript.
+    name: TypeScript SDK (Node 20, packed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: typescript
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: typescript/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: npm run smoke
+
+  java:
+    name: Java SDK (JDK ${{ matrix.java }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # 11 is the oldest the library supports (maven.compiler.release); 25 the newest LTS.
+        java: [11, 17, 21, 25]
+    defaults:
+      run:
+        working-directory: java
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+          cache-dependency-path: java/pom.xml
+      # Compiles with -Werror, runs the tests, and builds the jar, sources and javadoc that a
+      # release uploads.
+      - run: mvn -B -ntp verify
+
+  dotnet:
+    name: .NET SDK (.NET 8 and 10)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: dotnet
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The .NET 10 SDK builds and runs the tests on both runtimes (global.json: Microsoft.Testing.Platform).
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - run: dotnet build -c Release
+      - run: dotnet test -c Release --no-build
+      - run: dotnet pack src/TwoPay.Sdk -c Release --no-build -o artifacts
+      # The README's examples, built against the packed package as a partner would use it.
+      - run: dotnet build smoke -p:SmokePackage=true
+
+  result:
+    # The single required check: green only when every job above passed.
+    name: CI result
+    if: always()
+    needs: [typescript, typescript-node20, java, dotnet]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Every SDK passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for r in $RESULTS; do [ "$r" = success ] || exit 1; done

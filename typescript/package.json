@@ -1,0 +1,69 @@
+{
+  "name": "@2pay/sdk",
+  "version": "1.0.2",
+  "description": "Official Node.js and TypeScript SDK for the 2Pay B2B API: buy and sell USDT for AZN with signed requests, idempotent orders and verified webhooks.",
+  "keywords": [
+    "2pay",
+    "usdt",
+    "azn",
+    "azerbaijan",
+    "stablecoin",
+    "b2b",
+    "api",
+    "sdk",
+    "hmac",
+    "webhooks"
+  ],
+  "homepage": "https://app.2pay.az/docs#sdks",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Kriptaz/2pay-sdk.git",
+    "directory": "typescript"
+  },
+  "bugs": {
+    "url": "https://github.com/Kriptaz/2pay-sdk/issues"
+  },
+  "license": "MIT",
+  "author": "2Pay",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20"
+  },
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/esm/index.d.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/cjs/index.js",
+  "module": "./dist/esm/index.js",
+  "types": "./dist/cjs/index.d.ts",
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:sandbox": "vitest run test/sandbox.e2e.test.ts",
+    "smoke": "node scripts/smoke.mjs",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2",
+    "yaml": "^2.9.1"
+  }
+}

@@ -1,0 +1,9 @@
+bin/
+obj/
+artifacts/*
+!artifacts/.gitkeep
+*.nupkg
+*.snupkg
+.vs/
+*.user
+TestResults/

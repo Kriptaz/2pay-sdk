@@ -1,0 +1,91 @@
+# Dependabot: security updates as soon as an advisory affects a dependency (one grouped pull
+# request per ecosystem), and version updates every Monday morning (Baku), minor and patch
+# grouped, majors one by one, after a 7-day cooldown. The workflows' actions are pinned to
+# commit SHAs; Dependabot moves the SHA and the version comment together.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Baku
+    cooldown:
+      default-days: 7
+    labels: [dependencies, github-actions]
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /typescript
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Baku
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    labels: [dependencies, typescript]
+    groups:
+      typescript-security:
+        applies-to: security-updates
+        patterns: ["*"]
+      typescript-minor-and-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+        patterns: ["*"]
+    ignore:
+      # The CommonJS build (tsconfig.cjs.json) resolves modules the Node 10 way, which
+      # TypeScript 7 no longer offers; move it on purpose. Node types follow the oldest Node
+      # the package tests on.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: maven
+    directory: /java
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Baku
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    labels: [dependencies, java]
+    groups:
+      java-security:
+        applies-to: security-updates
+        patterns: ["*"]
+      java-minor-and-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+        patterns: ["*"]
+    ignore:
+      # JUnit 6 needs Java 17 and the tests run on Java 11, the oldest the library supports.
+      - dependency-name: "org.junit*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: nuget
+    directory: /dotnet
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Baku
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    labels: [dependencies, dotnet]
+    groups:
+      dotnet-security:
+        applies-to: security-updates
+        patterns: ["*"]
+      dotnet-minor-and-patch:
+        applies-to: version-updates
+        update-types: [minor, patch]
+        patterns: ["*"]

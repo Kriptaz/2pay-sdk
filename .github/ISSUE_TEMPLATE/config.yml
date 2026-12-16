@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/Kriptaz/2pay-sdk/security/advisories/new
+    about: Please report it privately, never in a public issue (see SECURITY.md).
+  - name: API access, keys and accounts
+    url: https://app.2pay.az/business#apply
+    about: Applications for API access, and questions about your company's account.

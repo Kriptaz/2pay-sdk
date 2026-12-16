@@ -1,0 +1,1209 @@
+openapi: 3.1.0
+info:
+  title: 2Pay B2B API
+  version: "1.8.0"
+  summary: USDT liquidity and settlement in Azerbaijani manat for banks and fintechs.
+  description: |
+    2Pay is a USDT infrastructure provider for banks, fintechs, wallets and payment
+    providers: your company buys USDT for AZN, or sells USDT for AZN, through one
+    signed REST API. Every payment is checked by a 2Pay operator before USDT or AZN
+    is sent; nothing is paid out automatically.
+
+    The full guide, with signing samples in several languages, is at
+    https://app.2pay.az/docs. This file is served at `GET /v1/openapi.yaml`.
+
+    ## Access and environments
+    - Live: `https://api.2pay.az/v1`, keys `tp_live_…`, real money.
+    - Sandbox: `https://api-sandbox.2pay.az/v1`, keys `tp_test_…`, no real money: the
+      same endpoints, signing, errors and webhooks, with the live market rate. The
+      payment instructions show a test bank account and deposit addresses that are not
+      valid on any blockchain (never pay them); report any bank reference or any
+      well-formed transaction hash. About 30 seconds after the payment notice the
+      sandbox completes the order by itself (a buy gets a made-up `payoutTxHash`), with
+      webhooks; `POST /v1/sandbox/orders/{id}/simulate` (sandbox only) completes,
+      rejects or expires one at once, an underpaid or overpaid sell included, or pauses
+      and resumes 2Pay's deposit address on a sell's network for your company (see
+      "Paused selling"). Sandbox keys can be issued before onboarding checks are done.
+    - Each environment refuses the other's keys (`401 INVALID_SIGNATURE`, with a
+      message naming the right one), and every reply carries `X-2Pay-Environment:
+      live` or `sandbox`.
+    - Companies are onboarded by the 2Pay team after due diligence (KYB) and a
+      signed agreement; there is no self-service sign-up. 2Pay then issues your API
+      keys, sets your limits and IP allowlist and, for sell orders, registers the
+      bank account AZN is paid to.
+
+    ## Authentication
+    Every request except this document is signed with an API key. The key id and
+    its secret are shown once, when 2Pay creates the key; keep the secret in a
+    secrets manager, never in a browser or app. Send three headers:
+
+    | Header | Value |
+    |---|---|
+    | `X-Api-Key` | key id, e.g. `tp_live_3f9a…` |
+    | `X-Timestamp` | current Unix time in **milliseconds**, e.g. `1760520958410` |
+    | `X-Signature` | `hex(HMAC-SHA256(secret, canonical))`, 64 hex characters (upper or lower case) |
+
+    `canonical` is four lines joined with `\n` (no trailing newline):
+
+    ```
+    <X-Timestamp>
+    <HTTP method in upper case>
+    <path with the query string exactly as sent, e.g. /v1/orders?limit=20>
+    <hex SHA-256 of the raw request body; of the empty string when there is none>
+    ```
+
+    A request is refused with `401 INVALID_SIGNATURE` when the key is unknown or
+    revoked, the timestamp is more than 5 minutes away from 2Pay's clock, the
+    signature does not match, or the same signature was already used: every
+    signature is accepted once, so sign every retry again with a fresh timestamp.
+    It is refused with `403 FORBIDDEN` when the caller's IP is not in the key's
+    allowlist (an empty allowlist allows any IP) or the company is suspended, and
+    with `401 UNAUTHENTICATED` when a header is missing.
+
+    ## Requests and responses
+    - JSON in UTF-8, at most 64 KB per request body (`400 VALIDATION_ERROR`
+      beyond that). Unknown fields are ignored; malformed JSON is a
+      `400 VALIDATION_ERROR`.
+    - Money is a decimal string: AZN with 2 decimals, USDT with 6. Rates are AZN
+      per 1 USDT. Fee rates are fractions (`0.015` = 1.5%).
+    - Times are ISO 8601 in UTC with milliseconds, e.g. `2026-10-15T09:35:58.410Z`.
+    - Every response carries an `X-Request-Id` (quote it when you contact 2Pay);
+      signed responses are `Cache-Control: no-store`.
+    - Errors are `{"error": {"code": "...", "message": "..."}}` with a stable `code`
+      (see `ErrorCode`) and an English `message`. Validation messages start with the
+      field name (`amount: AZN amount with at most 2 decimals`).
+
+    ## Rate limits
+    120 requests per minute per API key (counted after the signature check) and
+    300 requests per minute per client IP (counted before it), in fixed one-minute
+    windows, per gateway process. Over a limit the answer is `429 RATE_LIMITED`.
+    `GET /v1/openapi.yaml` is not limited.
+
+    ## Limits
+    - Minimum order in USDT: `buy.minUsdt` and `sell.minUsdt` in `GET /v1/rates`,
+      15 USDT each now; 2Pay may change them. For a buy it is the USDT you receive,
+      after fees; for a sell, the USDT you send. Checked when the quote is made, and
+      again for a sell when the order is placed (`422 AMOUNT_OUT_OF_RANGE`,
+      `Minimum order is 15 USDT received, after fees` or `Minimum order is 15 USDT sent`).
+    - Minimum order value: 10 AZN (the AZN side: what you pay for a buy, what you
+      receive for a sell). An amount too small to cover the fees is refused too.
+    - Maximum per order: your company's `maxOrderAzn` (default 100,000 AZN),
+      checked when the quote is made, and again for a sell when the order is placed
+      (`422 AMOUNT_OUT_OF_RANGE`).
+    - Daily limit: your company's `dailyLimitAzn` (default 500,000 AZN) per UTC day,
+      checked when the order is placed (`422 LIMIT_EXCEEDED`). It counts the AZN
+      value of the day's orders except rejected, expired and cancelled ones; a
+      completed sell counts the AZN 2Pay paid for it (`payout.amount`).
+    - `GET /v1/account` shows your limits.
+
+    ## Flow
+    1. `POST /v1/quotes` prices the order and locks the rate for 5 minutes. A quote
+       is good for one order.
+    2. `POST /v1/orders` with the quote id and your own `clientOrderId`
+       (idempotent, see below); a buy also needs `walletAddress`.
+    3. Pay within the payment window (2 hours, `paymentDeadline`) as
+       `paymentInstructions` say:
+       - **buy**: transfer the AZN to `bankAccount` with `reference` (the order's
+         2Pay reference) in the transfer description. USDT goes to `walletAddress`.
+       - **sell**: send exactly `amount` USDT on `network` to `address`, 2Pay's
+         deposit address for that network (one address per network, shared by all
+         customers, so report your transaction). The order asks for its own amount:
+         the quote's USDT cut to whole cents plus 0.01–0.99 USDT (below the quote's
+         near the top of your limits), unique among open sales on that network, so
+         a transfer matches one order only; `send` and `receive` on the order show it
+         and the AZN 2Pay pays for it, at the quote's rate. Send it in one transfer:
+         a second transfer for the rest is not matched to the order (one transaction
+         per order). If a different amount arrives, see step 5. AZN goes to your
+         company's payout account. Do not send while `paymentInstructions.paused`
+         is `true` (see "Paused selling").
+    4. `POST /v1/orders/{id}/payment` with your bank transfer reference (buy) or the
+       transaction hash (sell). The order becomes `payment_submitted`.
+    5. A 2Pay operator checks the payment and completes the order (USDT sent, or
+       AZN paid) or rejects it with a reason. Every change is sent to your webhook.
+       From 20,000 AZN, so for most partner orders, two different 2Pay staff members
+       approve it: the order stays `payment_submitted` until the second approval and
+       no webhook is sent in between.
+       A sell is completed with `payout`: the AZN 2Pay paid and the USDT it was paid
+       for. When less USDT than `paymentInstructions.amount` arrived, the operator may
+       pay the AZN for the USDT that arrived, at the order's `rate` and `fees`
+       (`payout.adjusted` is then `true`); when more arrived, the order is paid as
+       ordered and the extra USDT is settled with 2Pay outside the API. `send`,
+       `receive` and `paymentInstructions.amount` keep the ordered amounts, and the
+       `completed` webhook carries `payout`.
+
+    Order statuses: `pending_payment` → `payment_submitted` → `completed` or
+    `rejected`; `pending_payment` → `expired` (the window ended; expired orders are
+    not reopened, place a new one) or `cancelled` (`POST /v1/orders/{id}/cancel`).
+
+    ## Idempotency
+    `clientOrderId` (1–64 characters of `A-Z a-z 0-9 . _ : -`) is unique per company.
+    Repeating `POST /v1/orders` with the same `clientOrderId` and the same `quoteId`
+    returns the existing order with `200` and `Idempotent-Replayed: true`, even after
+    the quote expired; `walletAddress` is not compared. The same `clientOrderId` with
+    another quote is `409 IDEMPOTENCY_CONFLICT`. Orders can be read by 2Pay id or by
+    `clientOrderId`.
+
+    ## Receiving address checks
+    `walletAddress` (buy) must be a wallet that can receive USDT on the quote's
+    network, or the order is refused with `422 INVALID_ADDRESS` and a message that
+    says why: not an address (a link, email or name), the wrong format or a typo
+    (TRON base58 and EVM EIP-55 checksums), an address of another network (for
+    example a Solana address for TRON), a TON testnet or masterchain address, a token
+    contract or system address, one of 2Pay's own deposit addresses, or, looked up on
+    the blockchain, a TRON smart contract; a Solana program, token mint, data account,
+    program-derived address with no account yet or token account (the message names
+    the owning wallet); a TON jetton, NFT, SBT or DNS contract or a frozen TON
+    account; an EVM smart-contract wallet that exists on another EVM network but not
+    on this one. Any other EVM or TON smart contract counts as a smart-contract
+    wallet and is accepted, as is a new address with no transactions. When the
+    blockchain lookup is not available the offline checks decide.
+
+    2Pay also checks whether Tether has frozen USDT on `walletAddress`: the
+    issuer's freeze list on TRON, Ethereum, Arbitrum, Avalanche and Mantle, the
+    state of the wallet's USDT token account on Solana, the jetton wallet status on
+    TON (BNB Chain USDT has no issuer freeze). A frozen address is refused with
+    `422 INVALID_ADDRESS` and `Tether has frozen USDT on this address, so 2Pay won't
+    send USDT to it. Enter another wallet address.`; when this check gets no answer,
+    the order is placed. 2Pay checks the address again before it sends the USDT:
+    if Tether froze it after the order was placed, 2Pay does not send it. A 2Pay
+    operator rejects the order with a reason that says so (`rejectionReason`), and
+    2Pay refunds the AZN you paid by bank transfer, outside the API. Neither happens
+    by itself, and no status or webhook follows the refund. The check reads only
+    Tether's own freeze, from public blockchain providers.
+
+    ## Paused selling
+    2Pay pauses selling on a network while Tether has frozen its deposit address
+    there, or a blockchain provider says it has and 2Pay is confirming it. While it
+    is paused, `GET /v1/rates` leaves the network out of `sellNetworks`, and sell
+    quotes and orders on it get `422 UNSUPPORTED_NETWORK` (`Selling on this network
+    is paused for now: use another network or try again later`). An open sell order
+    whose deposit address is paused gets `paymentInstructions.paused: true` and an
+    `order.updated` event with `data.change: deposit_paused` (its status does not
+    change): do not send USDT to its address. When the pause ends, `paused` goes
+    away and an event with `data.change: deposit_resumed` follows. In the sandbox,
+    `POST /v1/sandbox/orders/{id}/simulate` with `pause_deposit` (and later
+    `resume_deposit`) on one of your sell orders pauses its network for your company
+    alone, with all of the above; the sandbox completes none of your sales on that
+    network until you resume it.
+
+    ## Paused ordering
+    2Pay can pause new orders through the API for a while (maintenance, a market
+    event). While it is paused, `GET /v1/rates` says `ordersPaused: true`, and new
+    quotes and orders get `409 ORDERS_PAUSED` (`New orders are paused for now: try
+    again later`); a quote made before the pause can place its order once ordering
+    opens again, if it has not expired. Orders already placed are not affected:
+    report payments, cancel, read orders and receive webhooks as usual, and a
+    repeated `POST /v1/orders` with the same `clientOrderId` and quote still returns
+    the order placed before.
+
+    ## Webhooks
+    When your company has a webhook URL, 2Pay POSTs a signed `order.updated` event
+    when one of your orders is created, every time its status changes, and when a
+    sell order's deposit address is paused or resumed (see `webhooks` below). Answer with any 2xx within 10 seconds; redirects are not
+    followed. Failed deliveries are retried 10 times, after 30 s, 1 min, 5 min,
+    15 min, 30 min, 1 h, 2 h, 4 h, 8 h and 12 h (about 28 hours in all). Events can
+    arrive more than once and out of order: deduplicate on the event id and use the
+    order's `status` and `updatedAt`.
+externalDocs:
+  description: API documentation
+  url: https://app.2pay.az/docs
+servers:
+  - url: https://api.2pay.az
+    description: Live (real money, keys tp_live_)
+  - url: https://api-sandbox.2pay.az
+    description: Sandbox (no real money, keys tp_test_, simulated orders)
+security:
+  - apiKey: []
+    timestamp: []
+    signature: []
+tags:
+  - name: Rates
+    description: Current prices and fees.
+  - name: Orders
+    description: Quotes, orders, payments and cancellation.
+  - name: Account
+    description: Your company, limits, API keys and webhook.
+  - name: Sandbox
+    description: Calls of the sandbox only (https://api-sandbox.2pay.az).
+  - name: Specification
+    description: This document.
+paths:
+  /v1/rates:
+    get:
+      tags: [Rates]
+      summary: Current rates and fees
+      description: |
+        Buy and sell rates (AZN per 1 USDT) with the platform fee, the network fee
+        per network and the minimum order in USDT, and the networks you can buy and
+        sell on now. Prices move; a quote locks one. `ordersPaused: true` while 2Pay
+        has paused new orders (see "Paused ordering").
+      operationId: getRates
+      responses:
+        "200":
+          description: Rates
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Rates" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Unavailable"
+          description: "`RATE_UNAVAILABLE` (no live rate right now) or `SERVICE_UNAVAILABLE`"
+  /v1/quotes:
+    post:
+      tags: [Orders]
+      summary: Lock a price for 5 minutes
+      description: |
+        Prices a buy (`amount` in AZN) or a sell (`amount` in USDT) on one network and
+        locks the rate and fees for 5 minutes. The quote is good for one order.
+        The AZN value must be at least 10 AZN and at most your `maxOrderAzn`. A buy
+        must bring at least `buy.minUsdt` USDT after fees, and a sell must send at
+        least `sell.minUsdt` USDT (15 USDT each now, see `GET /v1/rates`).
+        Buying is possible only on the networks in `buyNetworks`, and selling only on
+        those in `sellNetworks`, of `GET /v1/rates`. While 2Pay has paused new orders
+        the answer is `409 ORDERS_PAUSED` (see "Paused ordering").
+      operationId: createQuote
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/QuoteInput" }
+            examples:
+              buy: { value: { side: buy, amount: "1700.00", network: TRC20 } }
+              sell: { value: { side: sell, amount: "1000", network: TRC20 } }
+      responses:
+        "201":
+          description: Quote
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Quote" }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+          description: "`VALIDATION_ERROR`: `side`, or `amount` not a decimal of at most 12 integer digits and 2 (AZN) or 6 (USDT) decimals"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          $ref: "#/components/responses/Conflict"
+          description: "`ORDERS_PAUSED`: 2Pay has paused new orders for now (see \"Paused ordering\")"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+          description: "`UNSUPPORTED_NETWORK` (unknown network, or buying or selling on it is not available right now, or selling on it is paused) or `AMOUNT_OUT_OF_RANGE` (below 10 AZN, above `maxOrderAzn`, under `minUsdt` (buy: the USDT received after fees; sell: the USDT sent), or too small to cover the fees)"
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Unavailable"
+          description: "`RATE_UNAVAILABLE` or `SERVICE_UNAVAILABLE`"
+  /v1/orders:
+    post:
+      tags: [Orders]
+      summary: Create an order from a quote
+      description: |
+        Places an order from your quote. Idempotent on `clientOrderId`: the same id
+        with the same quote returns the existing order with `200` and
+        `Idempotent-Replayed: true` (`walletAddress` is not compared); the same id with
+        another quote is `409 IDEMPOTENCY_CONFLICT`.
+
+        A buy needs `walletAddress`, checked for the quote's network (see "Receiving
+        address checks"). A sell must not send one, and needs a payout account on your
+        2Pay account (registered by 2Pay, in effect once approved). The order counts
+        against your daily limit at once. While 2Pay has paused new orders the answer
+        is `409 ORDERS_PAUSED` (see "Paused ordering").
+      operationId: createOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OrderInput" }
+            examples:
+              buy:
+                value:
+                  quoteId: 3c8f5e2a-91d4-4b6e-a7f0-5d2e8c1b9a46
+                  clientOrderId: inv-20261015-0042
+                  walletAddress: TQeQCrrsKMjjGHopKt2rGajrLTMzNJFRYw
+              sell:
+                value:
+                  quoteId: 7a1e4c90-2d6b-4f38-b5c1-8e9d0a2f3b64
+                  clientOrderId: inv-20261015-0043
+      responses:
+        "201":
+          description: Order created, `pending_payment`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "200":
+          description: The existing order (idempotent replay)
+          headers:
+            Idempotent-Replayed:
+              description: Present on a replay
+              schema: { type: string, enum: ["true"] }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+          description: "`VALIDATION_ERROR`: `quoteId` not a UUID, `clientOrderId` format, `walletAddress` longer than 128 characters or sent with a sell, or no payout account for a sell (a new payout account takes effect once a second 2Pay staff member approves it)"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          $ref: "#/components/responses/NotFound"
+          description: "`QUOTE_NOT_FOUND`: no such quote for your company"
+        "409":
+          $ref: "#/components/responses/Conflict"
+          description: "`QUOTE_EXPIRED`, `QUOTE_ALREADY_USED`, `IDEMPOTENCY_CONFLICT`, `ORDERS_PAUSED` (2Pay has paused new orders for now; a replay of an order placed before still answers 200) or `AMOUNT_BUSY` (sell: every USDT amount near the quote's is taken by another open sale on the network; ask for a slightly different amount)"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+          description: "`INVALID_ADDRESS` (buy), `LIMIT_EXCEEDED` (daily limit), `AMOUNT_OUT_OF_RANGE` (sell: the limits changed, or `sell.minUsdt` was raised, since the quote) or `UNSUPPORTED_NETWORK` (buying or selling on the network was turned off since the quote, or selling on it is paused)"
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    get:
+      tags: [Orders]
+      summary: List orders, newest first
+      description: Pages through your orders, newest first. Pass `nextCursor` as `cursor` for the next page; it is null on the last one.
+      operationId: listOrders
+      parameters:
+        - name: status
+          in: query
+          description: Only orders with this status
+          schema: { $ref: "#/components/schemas/Status" }
+        - name: limit
+          in: query
+          description: Page size
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: cursor
+          in: query
+          description: "`nextCursor` from the previous page"
+          schema: { type: string }
+      responses:
+        "200":
+          description: A page of orders
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, nextCursor]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Order" } }
+                  nextCursor:
+                    type: [string, "null"]
+                    description: Cursor for the next page; null on the last page
+        "400":
+          $ref: "#/components/responses/BadRequest"
+          description: "`VALIDATION_ERROR`: unknown `status`, `limit` outside 1–100 or an invalid `cursor`"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/orders/{id}:
+    parameters:
+      - $ref: "#/components/parameters/OrderId"
+    get:
+      tags: [Orders]
+      summary: Get an order
+      description: One of your orders, by 2Pay id or by your `clientOrderId`. Another company's order is `404 ORDER_NOT_FOUND`.
+      operationId: getOrder
+      responses:
+        "200":
+          description: Order
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          $ref: "#/components/responses/NotFound"
+          description: "`ORDER_NOT_FOUND`"
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/orders/{id}/payment:
+    parameters:
+      - $ref: "#/components/parameters/OrderId"
+    post:
+      tags: [Orders]
+      summary: Report that you paid
+      description: |
+        Tells 2Pay you paid: a buy needs your bank transfer `reference`, a sell the
+        USDT `txHash`. Only while the order is `pending_payment` and before
+        `paymentDeadline`; the order becomes `payment_submitted` and waits for a 2Pay
+        operator. A transaction hash can be reported for one order only.
+      operationId: submitPayment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PaymentInput" }
+            examples:
+              buy: { value: { reference: "FT2610150042" } }
+              sell: { value: { txHash: "4b9f7a0e2c1d8f63a5e0b7c94d21f8a6e3c05b19d7a2f4e86c1b0d9e5a7f3c21" } }
+      responses:
+        "200":
+          description: Order, now `payment_submitted`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+          description: "`VALIDATION_ERROR`: `reference` (buy) or `txHash` (sell) missing or malformed"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          $ref: "#/components/responses/NotFound"
+          description: "`ORDER_NOT_FOUND`"
+        "409":
+          $ref: "#/components/responses/Conflict"
+          description: "`ORDER_EXPIRED` (the payment window ended), `ORDER_NOT_AWAITING_PAYMENT` (already reported, or the order is closed) or `TX_ALREADY_USED` (the hash was reported for another order)"
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/orders/{id}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/OrderId"
+    post:
+      tags: [Orders]
+      summary: Cancel an order that is still waiting for payment
+      description: Only a `pending_payment` order can be cancelled; do not pay a cancelled order. No request body.
+      operationId: cancelOrder
+      responses:
+        "200":
+          description: Order, now `cancelled`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          $ref: "#/components/responses/NotFound"
+          description: "`ORDER_NOT_FOUND`"
+        "409":
+          $ref: "#/components/responses/Conflict"
+          description: "`ORDER_NOT_CANCELLABLE`: the order is no longer `pending_payment`"
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/account:
+    get:
+      tags: [Account]
+      summary: Your company, limits, webhook and API keys
+      description: What 2Pay has on file for your company. Changes are made by the 2Pay team.
+      operationId: getAccount
+      responses:
+        "200":
+          description: Account
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Account" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/webhooks/test:
+    post:
+      tags: [Account]
+      summary: Send a signed `ping` event to your webhook now
+      description: |
+        Sends a `ping` event (signed like every webhook) to your webhook URL right
+        away and reports the result. It is not retried and does not appear in your
+        order events. No request body.
+      operationId: testWebhook
+      responses:
+        "200":
+          description: Delivery result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebhookTestResult" }
+              examples:
+                delivered: { value: { delivered: true, status: 200, error: null } }
+                noUrl: { value: { delivered: false, status: null, error: No webhook URL is configured for this account } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/sandbox/orders/{id}/simulate:
+    servers:
+      - url: https://api-sandbox.2pay.az
+        description: Sandbox only; the live API answers 404 NOT_FOUND
+    parameters:
+      - $ref: "#/components/parameters/OrderId"
+    post:
+      tags: [Sandbox]
+      summary: Decide a test order now, or pause its deposit address (sandbox only)
+      description: |
+        Decides one of your sandbox orders the way a 2Pay operator would on the live API,
+        with the same status change and `order.updated` webhook. `complete` and `reject`
+        take a `payment_submitted` order, `expire` a `pending_payment` one. Without this
+        call the sandbox completes a reported order by itself about 30 seconds after the
+        payment notice.
+
+        `pause_deposit` takes any of your sell orders and pauses 2Pay's deposit address on
+        its network for your company alone, as a Tether freeze would on the live API (see
+        "Paused selling"): each of your open sell orders on that network gets
+        `paymentInstructions.paused: true` and an `order.updated` event with
+        `data.change: deposit_paused`, `GET /v1/rates` leaves the network out of
+        `sellNetworks`, new sell quotes and orders on it get `422 UNSUPPORTED_NETWORK`,
+        and the sandbox completes none of those sales (`complete` answers
+        `409 ORDER_NOT_REVIEWABLE`; `reject` still works). `resume_deposit` ends it, with
+        `data.change: deposit_resumed` events. Both leave the order's status as it is;
+        repeating one changes nothing.
+      operationId: simulateOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SimulateInput" }
+            examples:
+              complete: { value: { action: complete } }
+              reject: { value: { action: reject, reason: Payer name does not match } }
+              expire: { value: { action: expire } }
+              underpaidSell: { value: { action: complete, usdtReceived: "500" } }
+              pauseDeposit: { value: { action: pause_deposit } }
+              resumeDeposit: { value: { action: resume_deposit } }
+      responses:
+        "200":
+          description: The order, now `completed`, `rejected` or `expired`; after `pause_deposit` or `resume_deposit`, with its `paymentInstructions.paused`
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+          description: "`VALIDATION_ERROR`: unknown `action`, `reason` not 3–500 characters or without `reject`, `usdtReceived` malformed, not on a sell or without `complete`, `pause_deposit` or `resume_deposit` on a buy"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          $ref: "#/components/responses/NotFound"
+          description: "`ORDER_NOT_FOUND`, or `NOT_FOUND` on the live API"
+        "409":
+          $ref: "#/components/responses/Conflict"
+          description: "`ORDER_NOT_REVIEWABLE` (`complete` or `reject` on an order that is not `payment_submitted`, for example already completed, or `complete` on a sell whose deposit address you paused) or `ORDER_NOT_AWAITING_PAYMENT` (`expire` on an order that is not `pending_payment`)"
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /v1/openapi.yaml:
+    get:
+      tags: [Specification]
+      summary: This OpenAPI 3.1 document
+      description: Not signed and not rate-limited; cached for 5 minutes.
+      operationId: getOpenApi
+      security: []
+      responses:
+        "200":
+          description: The specification
+          content:
+            application/yaml:
+              schema: { type: string }
+webhooks:
+  order.updated:
+    post:
+      summary: An order was created, its status changed, or its deposit address was paused or resumed
+      description: |
+        Sent when one of your orders is created (`pending_payment`) and on every
+        status change: `payment_submitted`, `completed`, `rejected`, `expired`,
+        `cancelled`; and when an open sell order's deposit address is paused or
+        resumed (`data.change`, see "Paused selling"). Events are queued only while
+        your company has a webhook URL, and delivery waits while the company is
+        suspended.
+
+        `data.status` is the status this event reports; `data.order` is the order as
+        it was when the event was queued (a few seconds after the change), so it can
+        already show a later status. The `completed` event of a sell carries the
+        order's `payout`. On a pause event `data.change` is
+        `deposit_paused` or `deposit_resumed` and `data.status` is the order's current
+        status. Retries resend the same body.
+
+        Verify before trusting it: compute `hex(HMAC-SHA256(webhook secret,
+        "<X-2Pay-Timestamp>.<raw body>"))`, compare it with `X-2Pay-Signature` in
+        constant time (check the lengths match first), and reject timestamps more than
+        5 minutes old.
+      parameters:
+        - $ref: "#/components/parameters/WebhookEventId"
+        - $ref: "#/components/parameters/WebhookTimestamp"
+        - $ref: "#/components/parameters/WebhookSignature"
+        - $ref: "#/components/parameters/WebhookUserAgent"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WebhookEvent" }
+      responses:
+        "2XX":
+          description: Received. Anything else (or no answer within 10 seconds) is retried.
+  ping:
+    post:
+      summary: Test event from `POST /v1/webhooks/test`
+      description: Signed like `order.updated`; `data` is empty. Sent once, never retried.
+      parameters:
+        - $ref: "#/components/parameters/WebhookEventId"
+        - $ref: "#/components/parameters/WebhookTimestamp"
+        - $ref: "#/components/parameters/WebhookSignature"
+        - $ref: "#/components/parameters/WebhookUserAgent"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WebhookEvent" }
+      responses:
+        "2XX":
+          description: Received
+components:
+  securitySchemes:
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: Your key id (`tp_live_…`, or `tp_test_…` on the sandbox). Send it with X-Timestamp and X-Signature.
+    timestamp:
+      type: apiKey
+      in: header
+      name: X-Timestamp
+      description: Current Unix time in milliseconds; at most 5 minutes from 2Pay's clock.
+    signature:
+      type: apiKey
+      in: header
+      name: X-Signature
+      description: |
+        `hex(HMAC-SHA256(secret, "<X-Timestamp>\n<METHOD>\n<path?query>\n<hex sha256(body)>"))`,
+        64 hex characters, either case. Each signature is accepted once.
+  parameters:
+    OrderId:
+      name: id
+      in: path
+      required: true
+      description: 2Pay order id (UUID) or your `clientOrderId`
+      schema: { type: string }
+    WebhookEventId:
+      name: X-2Pay-Event-Id
+      in: header
+      required: true
+      description: Event id, the same as the body's `id`; deduplicate on it
+      schema: { type: string, examples: [evt_1042] }
+    WebhookTimestamp:
+      name: X-2Pay-Timestamp
+      in: header
+      required: true
+      description: Unix time in milliseconds when this delivery was signed
+      schema: { type: string, examples: ["1760520958410"] }
+    WebhookSignature:
+      name: X-2Pay-Signature
+      in: header
+      required: true
+      description: '`hex(HMAC-SHA256(webhook secret, "<X-2Pay-Timestamp>.<raw body>"))`'
+      schema: { type: string, pattern: "^[0-9a-f]{64}$" }
+    WebhookUserAgent:
+      name: User-Agent
+      in: header
+      required: true
+      schema: { type: string, const: 2Pay-Webhooks/1 }
+  responses:
+    BadRequest:
+      description: "`VALIDATION_ERROR`: a field is missing or malformed (the message names it), the JSON is malformed, or the body is over 64 KB"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { code: VALIDATION_ERROR, message: "amount: AZN amount with at most 2 decimals" } }
+    Unauthorized:
+      description: "`UNAUTHENTICATED` (a signing header is missing) or `INVALID_SIGNATURE` (unknown or revoked key, timestamp outside ±5 minutes, wrong or reused signature)"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { code: INVALID_SIGNATURE, message: Invalid API key or signature } }
+    Forbidden:
+      description: "`FORBIDDEN`: the caller's IP is not in the key's allowlist, or the company is suspended"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { code: FORBIDDEN, message: This IP address is not allowed for the API key } }
+    NotFound:
+      description: "`QUOTE_NOT_FOUND` or `ORDER_NOT_FOUND`"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { code: ORDER_NOT_FOUND, message: Order not found } }
+    Conflict:
+      description: The order or quote is not in a state that allows this call
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { code: QUOTE_EXPIRED, message: The quote has expired. Request a new one. } }
+    Unprocessable:
+      description: The request is well formed but cannot be carried out
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example:
+            error:
+              code: INVALID_ADDRESS
+              message: This is a Solana address, but you chose TRON (TRC20). Choose the matching network or enter your TRON (TRC20) address.
+    RateLimited:
+      description: "`RATE_LIMITED`: over 120 requests a minute for the key or 300 for the IP"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { code: RATE_LIMITED, message: Too many requests. Please wait a moment and try again. } }
+    InternalError:
+      description: "`INTERNAL_ERROR`: something failed on 2Pay's side; retry (repeating `POST /v1/orders` with the same `clientOrderId` is safe)"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { code: INTERNAL_ERROR, message: Something went wrong. Please try again. } }
+    Unavailable:
+      description: "`SERVICE_UNAVAILABLE`: a 2Pay service is briefly unreachable; retry later"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { code: SERVICE_UNAVAILABLE, message: Service is temporarily unavailable. Please try again shortly. } }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { $ref: "#/components/schemas/ErrorCode" }
+            message:
+              type: string
+              description: English, safe to show; validation messages start with the field name
+    ErrorCode:
+      type: string
+      description: |
+        | HTTP | code | when |
+        |---|---|---|
+        | 400 | `VALIDATION_ERROR` | A field is missing or malformed (`field: reason`), malformed JSON, a body over 64 KB, or a sell without a payout account (a new payout account takes effect once a second 2Pay staff member approves it) |
+        | 401 | `UNAUTHENTICATED` | `X-Api-Key`, `X-Timestamp` or `X-Signature` is missing |
+        | 401 | `INVALID_SIGNATURE` | Unknown or revoked key, timestamp outside ±5 minutes, wrong signature, or a signature already used |
+        | 403 | `FORBIDDEN` | The IP is not in the key's allowlist, or the company is suspended |
+        | 404 | `NOT_FOUND` | No such endpoint; a known path with the wrong method answers 405 with this code |
+        | 404 | `QUOTE_NOT_FOUND` | No such quote for your company |
+        | 404 | `ORDER_NOT_FOUND` | No such order for your company |
+        | 409 | `QUOTE_EXPIRED` | The quote's 5 minutes are over |
+        | 409 | `QUOTE_ALREADY_USED` | The quote already has an order |
+        | 409 | `IDEMPOTENCY_CONFLICT` | `clientOrderId` was used with another quote |
+        | 409 | `ORDER_EXPIRED` | The payment window ended |
+        | 409 | `ORDER_NOT_AWAITING_PAYMENT` | Payment was already reported, or the order is closed |
+        | 409 | `ORDER_NOT_REVIEWABLE` | Sandbox only: `complete` or `reject` on an order that is not `payment_submitted`, or `complete` on a sell whose deposit address you paused |
+        | 409 | `ORDER_NOT_CANCELLABLE` | Only `pending_payment` orders can be cancelled |
+        | 409 | `TX_ALREADY_USED` | The transaction hash was already reported for another order |
+        | 409 | `AMOUNT_BUSY` | Sell: every USDT amount near the quote's is taken by another open sale on the network; ask for a slightly different amount |
+        | 409 | `ORDERS_PAUSED` | 2Pay has paused new quotes and orders for now (see "Paused ordering"); orders already placed go on |
+        | 422 | `AMOUNT_OUT_OF_RANGE` | Below 10 AZN, above your `maxOrderAzn`, under the minimum in USDT (`minUsdt` in `GET /v1/rates`: buy, the USDT received after fees; sell, the USDT sent), or too small to cover the fees |
+        | 422 | `LIMIT_EXCEEDED` | The order would pass your daily limit |
+        | 422 | `UNSUPPORTED_NETWORK` | Unknown network, or buying or selling on it is not available right now, or selling on it is paused (see "Paused selling") |
+        | 422 | `INVALID_ADDRESS` | `walletAddress` is refused for the network: it can't receive USDT there, or Tether has frozen USDT on it (see "Receiving address checks") |
+        | 429 | `RATE_LIMITED` | Over 120 requests a minute for the key or 300 for the IP |
+        | 500 | `INTERNAL_ERROR` | Unexpected failure on 2Pay's side |
+        | 503 | `RATE_UNAVAILABLE` | No live rate right now |
+        | 503 | `SERVICE_UNAVAILABLE` | A 2Pay service is briefly unreachable |
+      enum:
+        - VALIDATION_ERROR
+        - UNAUTHENTICATED
+        - INVALID_SIGNATURE
+        - FORBIDDEN
+        - NOT_FOUND
+        - QUOTE_NOT_FOUND
+        - ORDER_NOT_FOUND
+        - QUOTE_EXPIRED
+        - QUOTE_ALREADY_USED
+        - IDEMPOTENCY_CONFLICT
+        - ORDER_EXPIRED
+        - ORDER_NOT_AWAITING_PAYMENT
+        - ORDER_NOT_REVIEWABLE
+        - ORDER_NOT_CANCELLABLE
+        - TX_ALREADY_USED
+        - AMOUNT_BUSY
+        - ORDERS_PAUSED
+        - AMOUNT_OUT_OF_RANGE
+        - LIMIT_EXCEEDED
+        - UNSUPPORTED_NETWORK
+        - INVALID_ADDRESS
+        - RATE_LIMITED
+        - INTERNAL_ERROR
+        - RATE_UNAVAILABLE
+        - SERVICE_UNAVAILABLE
+    Network:
+      type: string
+      description: |
+        TRC20 = TRON (TRC20), BEP20 = BNB Chain (BEP20), SOL = Solana,
+        ARBITRUM = Arbitrum One, AVAXC = Avalanche C-Chain, TON = TON,
+        ERC20 = Ethereum (ERC20), MANTLE = Mantle.
+      enum: [TRC20, BEP20, SOL, ARBITRUM, AVAXC, TON, ERC20, MANTLE]
+    Side:
+      type: string
+      enum: [buy, sell]
+      description: "`buy`: you pay AZN and receive USDT. `sell`: you send USDT and receive AZN."
+    Status:
+      type: string
+      description: |
+        `pending_payment`: waiting for your payment until `paymentDeadline`.
+        `payment_submitted`: you reported the payment; a 2Pay operator is checking it
+        (from 20,000 AZN two staff members approve the order, and it stays in this
+        status until the second approval).
+        `completed`: 2Pay sent the USDT (buy) or paid the AZN (sell). On a sell,
+        `payout` gives the AZN paid and the USDT it was paid for; it differs from
+        `receive` and `send` when 2Pay paid for a different amount that arrived.
+        `rejected`: the operator could not confirm the payment, or rejected a buy
+        whose `walletAddress` Tether froze after the order was placed
+        (`rejectionReason` says why).
+        `expired`: the payment window ended; not reopened.
+        `cancelled`: you cancelled before paying.
+      enum: [pending_payment, payment_submitted, completed, rejected, expired, cancelled]
+    Decimal:
+      type: string
+      pattern: '^\d+(\.\d+)?$'
+      examples: ["1700.00"]
+    Money:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount:
+          $ref: "#/components/schemas/Decimal"
+          description: AZN with 2 decimals, USDT with 6
+        currency: { type: string, enum: [AZN, USDT] }
+    Fees:
+      type: object
+      required: [network, platformRate]
+      properties:
+        network:
+          $ref: "#/components/schemas/Money"
+          description: Network fee, in USDT (taken from the USDT you receive on a buy, and from the USDT you send on a sell)
+        platformRate:
+          $ref: "#/components/schemas/Decimal"
+          description: Platform fee as a fraction, 0.015 = 1.5%
+    SideRates:
+      type: object
+      required: [rate, platformRate, networkFees, minUsdt]
+      properties:
+        rate:
+          $ref: "#/components/schemas/Decimal"
+          description: AZN per 1 USDT
+        platformRate:
+          $ref: "#/components/schemas/Decimal"
+          description: Platform fee as a fraction, 0.015 = 1.5%
+        networkFees:
+          type: object
+          description: Network fee in USDT per network id, for every network (also those not offered now)
+          additionalProperties: { $ref: "#/components/schemas/Decimal" }
+          examples: [{ TRC20: "1", ERC20: "5" }]
+        minUsdt:
+          $ref: "#/components/schemas/Decimal"
+          description: |
+            Smallest order in USDT: for a buy, the USDT received after fees; for a sell,
+            the USDT sent. 15 now; 2Pay may change it.
+          examples: ["15"]
+    Rates:
+      type: object
+      required: [buy, sell, buyNetworks, sellNetworks, ordersPaused, fetchedAt]
+      description: |
+        The market price is the median USDT/USD price of Kraken, Coinbase and Bitstamp
+        times the Central Bank of Azerbaijan's USD/AZN rate; each side has its own
+        margin and fees, or a rate fixed by 2Pay.
+
+        A buy of `A` AZN receives `A / rate × (1 − platformRate) − network fee` USDT,
+        rounded down to 6 decimals. A sell of `U` USDT receives
+        `(U − network fee) × rate × (1 − platformRate)` AZN, rounded down to 2 decimals.
+        A sell paid for the USDT that arrived (`payout.adjusted`) uses the same formula
+        with the order's own `rate` and `fees`, not the current ones, applied to that USDT.
+      properties:
+        buy: { $ref: "#/components/schemas/SideRates" }
+        sell: { $ref: "#/components/schemas/SideRates" }
+        buyNetworks:
+          type: array
+          description: Networks you can buy USDT on now. 2Pay may turn a network off for buying or selling for a while.
+          items: { $ref: "#/components/schemas/Network" }
+        sellNetworks:
+          type: array
+          description: Networks you can sell USDT on now (open for selling, 2Pay has a deposit address there, and selling is not paused)
+          items: { $ref: "#/components/schemas/Network" }
+        ordersPaused:
+          type: boolean
+          description: |
+            `true` while 2Pay has paused new quotes and orders (`409 ORDERS_PAUSED`, see
+            "Paused ordering"); the networks and prices are still given.
+        fetchedAt: { type: string, format: date-time }
+    QuoteInput:
+      type: object
+      required: [side, amount, network]
+      properties:
+        side: { $ref: "#/components/schemas/Side" }
+        amount:
+          type: string
+          pattern: '^\d{1,12}(\.\d{1,6})?$'
+          description: |
+            What you send, as a decimal string of at most 12 integer digits: AZN with up
+            to 2 decimals for a buy, USDT with up to 6 decimals for a sell.
+        network: { $ref: "#/components/schemas/Network" }
+    Quote:
+      type: object
+      required: [id, side, network, send, receive, rate, fees, expiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        side: { $ref: "#/components/schemas/Side" }
+        network: { $ref: "#/components/schemas/Network" }
+        send:
+          $ref: "#/components/schemas/Money"
+          description: What you pay (AZN for a buy, USDT for a sell)
+        receive:
+          $ref: "#/components/schemas/Money"
+          description: What you get, after fees
+        rate:
+          $ref: "#/components/schemas/Decimal"
+          description: AZN per 1 USDT
+        fees: { $ref: "#/components/schemas/Fees" }
+        expiresAt:
+          type: string
+          format: date-time
+          description: 5 minutes after the quote was made
+    OrderInput:
+      type: object
+      required: [quoteId, clientOrderId]
+      properties:
+        quoteId: { type: string, format: uuid }
+        clientOrderId:
+          type: string
+          pattern: "^[A-Za-z0-9._:-]{1,64}$"
+          description: Your unique id for this order (idempotency key)
+        walletAddress:
+          type: string
+          maxLength: 128
+          description: |
+            Buy only, required: where 2Pay sends the USDT, on the quote's network
+            (checked, see "Receiving address checks"). Leave it out for a sell.
+    PaymentInput:
+      type: object
+      description: Send `reference` for a buy or `txHash` for a sell. Surrounding spaces are trimmed.
+      properties:
+        reference:
+          type: string
+          minLength: 3
+          maxLength: 100
+          pattern: '^[\p{L}\p{N} ._:/#-]{3,100}$'
+          description: "Buy. Your bank's reference for the AZN transfer: letters, digits, spaces and `. _ : / # -`."
+        txHash:
+          type: string
+          minLength: 43
+          maxLength: 88
+          description: |
+            Sell. Hash of the USDT transfer to 2Pay's deposit address, in the form of the
+            quote's network: `TRC20` 64 hex characters without `0x`; `BEP20`, `ERC20`,
+            `ARBITRUM`, `AVAXC` and `MANTLE` `0x` and 64 hex characters; `SOL` the base58
+            signature (86–88 characters); `TON` 64 hex characters or 44 in base64. Another
+            network's hash, a wallet address or a link is refused (`VALIDATION_ERROR`).
+    SimulateInput:
+      type: object
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [complete, reject, expire, pause_deposit, resume_deposit]
+          description: |
+            `complete`: a buy is sent (a made-up `payoutTxHash`), a sell paid (`payout`).
+            `reject`: rejected with `reason`. `expire`: the payment window ends now.
+            `pause_deposit` / `resume_deposit` (sell orders): pause or resume 2Pay's deposit
+            address on the order's network for your company (see "Paused selling").
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 500
+          description: "With `reject`: the `rejectionReason`. Default: `Rejected by the 2Pay sandbox simulator`."
+        usdtReceived:
+          type: string
+          pattern: '^\d+(\.\d{1,6})?$'
+          description: |
+            Sell with `complete`: the USDT that arrived (default: the ordered amount). Less
+            than `paymentInstructions.amount` pays the AZN for it at the order's rate and
+            fees (`payout.adjusted: true`); more is paid as ordered.
+    PaymentInstructions:
+      type: object
+      required: [method, amount]
+      description: |
+        `bank_transfer` (buy) carries `bankAccount` and `reference`;
+        `crypto_deposit` (sell) carries `network` and `address`.
+      properties:
+        method: { type: string, enum: [bank_transfer, crypto_deposit] }
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: Exactly what to pay
+        bankAccount: { type: string, description: "bank_transfer: 2Pay's bank account to transfer the AZN to" }
+        reference: { type: string, description: "bank_transfer: put it in the transfer description (the order's reference)" }
+        network: { $ref: "#/components/schemas/Network" }
+        address:
+          type: string
+          description: "crypto_deposit: 2Pay's deposit address on `network`, shared by all customers"
+        paused:
+          type: boolean
+          description: |
+            `crypto_deposit` (sell) only, and present only when `true`: selling into
+            this order's deposit address is paused because Tether has frozen it, or may
+            have (2Pay is confirming it). Do not send USDT to `address`; the order's
+            status does not change. When the pause ends the field goes away, and webhook
+            events with `data.change` `deposit_paused` and `deposit_resumed` mark both
+            (see "Paused selling").
+    Order:
+      type: object
+      required:
+        - id
+        - reference
+        - clientOrderId
+        - side
+        - status
+        - network
+        - walletAddress
+        - send
+        - receive
+        - rate
+        - fees
+        - paymentInstructions
+        - paymentReference
+        - depositTxHash
+        - payoutTxHash
+        - payout
+        - rejectionReason
+        - paymentDeadline
+        - createdAt
+        - updatedAt
+      properties:
+        id: { type: string, format: uuid }
+        reference: { type: string, description: "2Pay's reference, e.g. 2P-7K4M9QXR", examples: [2P-7K4M9QXR] }
+        clientOrderId: { type: string }
+        side: { $ref: "#/components/schemas/Side" }
+        status: { $ref: "#/components/schemas/Status" }
+        network: { $ref: "#/components/schemas/Network" }
+        walletAddress: { type: [string, "null"], description: Buy; null for a sell }
+        send:
+          $ref: "#/components/schemas/Money"
+          description: What you pay as ordered (AZN for a buy, USDT for a sell); it never changes
+        receive:
+          $ref: "#/components/schemas/Money"
+          description: |
+            What you get as ordered, after fees; it never changes. For what a completed
+            sell paid, see `payout`
+        rate: { $ref: "#/components/schemas/Decimal" }
+        fees: { $ref: "#/components/schemas/Fees" }
+        paymentInstructions: { $ref: "#/components/schemas/PaymentInstructions" }
+        paymentReference: { type: [string, "null"], description: Buy, the bank transfer reference you reported }
+        depositTxHash: { type: [string, "null"], description: Sell, the transaction hash you reported }
+        payoutTxHash: { type: [string, "null"], description: "Buy: the USDT transfer to you, when the operator records it on completion" }
+        payout:
+          description: |
+            Sell, once `completed`: what 2Pay paid. `null` on a buy and on a sell until it
+            is completed (also after the first of two approvals).
+          oneOf:
+            - $ref: "#/components/schemas/Payout"
+            - type: "null"
+        rejectionReason: { type: [string, "null"] }
+        paymentDeadline:
+          type: string
+          format: date-time
+          description: 2 hours after the order was created
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    Payout:
+      type: object
+      description: |
+        What 2Pay paid for a completed sell. When `adjusted` is `false`, the order was
+        paid as ordered: `amount` equals `receive` and `usdt` equals `send`. When less
+        USDT than `paymentInstructions.amount` arrived, a 2Pay operator may pay for the
+        USDT that arrived instead: the AZN is
+        `(usdt − network fee) × rate × (1 − platformRate)` with the order's own `rate`
+        and `fees`, rounded down to 2 decimals; any amount above zero can be paid, also
+        one under the 10 AZN minimum. When more arrived, the order is paid as ordered.
+      required: [amount, usdt, adjusted]
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: The AZN paid to your payout account
+        usdt:
+          $ref: "#/components/schemas/Money"
+          description: The USDT that AZN was paid for, rounded down to 6 decimals (`amount` is priced from the exact USDT received, which can have more decimals on some networks)
+        adjusted:
+          type: boolean
+          description: "`true` when 2Pay paid for the USDT that arrived instead of the order's amount"
+    ApiKey:
+      type: object
+      required: [id, label, allowedIps, createdAt, lastUsedAt, revokedAt]
+      properties:
+        id: { type: string, description: "Key id, sent as X-Api-Key", examples: [tp_live_3f9a1c0d5e7b2a4c6e8f0a1b] }
+        label: { type: string }
+        allowedIps:
+          type: array
+          description: Allowed client addresses as CIDRs; empty allows any IP
+          items: { type: string, examples: [203.0.113.10/32] }
+        createdAt: { type: string, format: date-time }
+        lastUsedAt: { type: [string, "null"], format: date-time, description: Updated at most once a minute }
+        revokedAt: { type: [string, "null"], format: date-time }
+    Account:
+      type: object
+      required:
+        - id
+        - name
+        - status
+        - payoutAccount
+        - maxOrderAzn
+        - dailyLimitAzn
+        - webhookUrl
+        - createdAt
+        - kind
+        - taxId
+        - contactEmail
+        - keys
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        status: { type: string, enum: [active, suspended] }
+        payoutAccount:
+          type: [string, "null"]
+          description: >-
+            Where 2Pay pays AZN for your sell orders; selling needs it. 2Pay registers it;
+            a new or changed one takes effect after a second 2Pay staff member approves it,
+            and until then this shows the account in use (or null).
+        maxOrderAzn:
+          $ref: "#/components/schemas/Decimal"
+          description: Largest order value in AZN (default 100000.00)
+        dailyLimitAzn:
+          $ref: "#/components/schemas/Decimal"
+          description: Order value allowed per UTC day in AZN (default 500000.00)
+        webhookUrl: { type: [string, "null"], format: uri }
+        createdAt: { type: string, format: date-time }
+        kind:
+          type: [string, "null"]
+          enum: [bank, fintech, payment_provider, crypto_business, other, null]
+          description: Kind of company
+        taxId: { type: [string, "null"], description: Company number (VÖEN in Azerbaijan, or another country's) }
+        contactEmail: { type: [string, "null"], format: email }
+        keys:
+          type: array
+          description: Every key, revoked ones included, oldest first
+          items: { $ref: "#/components/schemas/ApiKey" }
+    WebhookTestResult:
+      type: object
+      required: [delivered, status, error]
+      properties:
+        delivered: { type: boolean, description: Your endpoint answered 2xx }
+        status: { type: [integer, "null"], description: Your endpoint's HTTP status, if it answered }
+        error: { type: [string, "null"], description: Why it was not delivered }
+    WebhookEvent:
+      type: object
+      required: [id, type, createdAt, data]
+      properties:
+        id: { type: string, description: "`evt_<n>`, or `evt_test_<hex>` for a ping", examples: [evt_1042] }
+        type: { type: string, enum: [order.updated, ping] }
+        createdAt: { type: string, format: date-time, description: When the change happened }
+        data:
+          type: object
+          description: "`order.updated`: `status` and `order`, and `change` on a pause event. `ping`: empty."
+          properties:
+            status:
+              $ref: "#/components/schemas/Status"
+              description: The status this event reports
+            order:
+              $ref: "#/components/schemas/Order"
+              description: The order when the event was queued (with `payout` once a sell is completed)
+            change:
+              type: string
+              enum: [deposit_paused, deposit_resumed]
+              description: Set only when a sell order's deposit address was paused or resumed; `status` is then the order's current status
