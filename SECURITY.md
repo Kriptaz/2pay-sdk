@@ -43,4 +43,5 @@ published:
   `gh attestation verify <file> --repo Kriptaz/2pay-sdk`. npm packages also carry npm
   provenance (`npm audit signatures`).
 - Workflows use the least permissions they need and pin every action to a commit.
-- Dependabot, secret scanning with push protection and CodeQL watch the repository.
+- Dependabot, secret scanning with push protection, CodeQL and OpenSSF Scorecard watch the
+  repository; the signing and webhook code is also tested with generated input (fast-check).

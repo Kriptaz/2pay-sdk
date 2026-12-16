@@ -80,6 +80,11 @@ the `release` environment. No one publishes from a laptop.
   `openapi/openapi.yaml` and check that it names the API's current version.
 - Each SDK's client tests run against an in-process API that checks signatures like 2Pay's
   gateway (headers, key environment, 5-minute window, HMAC, each signature once).
+- Property-based tests ([`typescript/test/properties.test.ts`](typescript/test/properties.test.ts),
+  with fast-check) feed the signing and webhook code thousands of generated secrets, paths,
+  bodies, headers and byte strings: a body signed as text or as bytes gives one signature,
+  any change to a signed field or body changes it, a tampered or late webhook is refused,
+  and arbitrary input is only ever refused with a `TwoPayWebhookError`.
 - Each SDK has an end-to-end test against a real sandbox, skipped unless
   `TWOPAY_SANDBOX_API_KEY` and `TWOPAY_SANDBOX_API_SECRET` are set
   (`TWOPAY_SANDBOX_BASE_URL` points it at another stack).
