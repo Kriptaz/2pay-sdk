@@ -154,6 +154,31 @@ public sealed class ClientTests : IAsyncLifetime
     // Buying
 
     [Fact]
+    public async Task ReadsEveryStablecoinsRatesAndBuysUsdcWithItsAsset()
+    {
+        var rates = await _client.Rates.GetAsync();
+        Assert.Equal(Asset.USDT, rates.Asset);
+        Assert.Equal(new[] { Asset.USDT, Asset.USDC }, rates.Assets.Select(a => a.Asset));
+        var usdc = rates.FindAsset(Asset.USDC);
+        Assert.NotNull(usdc);
+        Assert.DoesNotContain(Network.TRC20, usdc!.BuyNetworks);
+        Assert.Equal(15m, usdc.Buy.MinAmount);
+        Assert.Equal(15m, rates.Buy.MinUsdt);
+
+        var quote = await _client.Quotes.CreateAsync(QuoteRequest.ForBuy(Asset.USDC, 1700m, Network.BEP20));
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("{\"side\":\"buy\",\"asset\":\"USDC\",\"amount\":\"1700\",\"network\":\"BEP20\"}"), JsonNode.Parse(_api.Last.Body)));
+        Assert.Equal(Asset.USDC, quote.Asset);
+        Assert.Equal(Currency.USDC, quote.Receive.Currency);
+        var order = await _client.Orders.CreateAsync(OrderRequest.ForBuy(quote.Id, "usdc-1", "0x52908400098527886E0F7030069857D2E4169EE7"));
+        Assert.Equal(Asset.USDC, order.Asset);
+        Assert.Equal(Currency.USDC, order.Receive.Currency);
+
+        var e = await Assert.ThrowsAsync<TwoPayApiException>(() => _client.Quotes.CreateAsync(QuoteRequest.ForSell(Asset.USDC, 100m, Network.TRC20)));
+        Assert.Equal(ErrorCode.UnsupportedNetwork, e.ErrorCode);
+        Assert.Throws<ArgumentException>(() => QuoteRequest.ForBuy(Asset.Unknown, 100m, Network.BEP20));
+    }
+
+    [Fact]
     public async Task QuotesOrdersReportsThePaymentAndCompletesInTheSandbox()
     {
         var quote = await _client.Quotes.CreateAsync(QuoteRequest.ForBuy(1700m, Network.TRC20));

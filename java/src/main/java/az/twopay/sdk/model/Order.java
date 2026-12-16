@@ -11,6 +11,7 @@ public final class Order extends ApiResource {
   private String clientOrderId;
   private Side side;
   private OrderStatus status;
+  private Asset asset;
   private Network network;
   private String walletAddress;
   private Money send;
@@ -52,11 +53,16 @@ public final class Order extends ApiResource {
     return status;
   }
 
+  /** The stablecoin bought or sold. */
+  public Asset getAsset() {
+    return asset;
+  }
+
   public Network getNetwork() {
     return network;
   }
 
-  /** Buy: where 2Pay sends the USDT; {@code null} for a sell. */
+  /** Buy: where 2Pay sends the stablecoin; {@code null} for a sell. */
   public String getWalletAddress() {
     return walletAddress;
   }
@@ -71,7 +77,7 @@ public final class Order extends ApiResource {
     return receive;
   }
 
-  /** AZN per 1 USDT. */
+  /** AZN per 1 unit of the stablecoin. */
   public BigDecimal getRate() {
     return rate;
   }
@@ -94,7 +100,7 @@ public final class Order extends ApiResource {
     return depositTxHash;
   }
 
-  /** Buy: the USDT transfer to you, once recorded. */
+  /** Buy: the stablecoin transfer to you, once recorded. */
   public String getPayoutTxHash() {
     return payoutTxHash;
   }

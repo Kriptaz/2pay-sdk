@@ -9,11 +9,12 @@ public final class SideRates {
   private BigDecimal rate;
   private BigDecimal platformRate;
   private Map<String, BigDecimal> networkFees;
+  private BigDecimal minAmount;
   private BigDecimal minUsdt;
 
   private SideRates() {}
 
-  /** AZN per 1 USDT. */
+  /** AZN per 1 unit of the stablecoin. */
   public BigDecimal getRate() {
     return rate;
   }
@@ -23,17 +24,22 @@ public final class SideRates {
     return platformRate;
   }
 
-  /** Network fee in USDT per network id, for every network (also those not offered now). */
+  /** Network fee in the stablecoin per network id, for every network of the stablecoin (also those not offered now). */
   public Map<String, BigDecimal> getNetworkFees() {
     return networkFees == null ? Collections.emptyMap() : Collections.unmodifiableMap(networkFees);
   }
 
-  /** The network fee in USDT on one network, or {@code null}. */
+  /** The network fee in the stablecoin on one network, or {@code null}. */
   public BigDecimal getNetworkFee(Network network) {
     return networkFees == null ? null : networkFees.get(network.name());
   }
 
-  /** Smallest order in USDT: for a buy the USDT received after fees, for a sell the USDT sent. */
+  /** Smallest order in the stablecoin: for a buy what is received after fees, for a sell what is sent. */
+  public BigDecimal getMinAmount() {
+    return minAmount != null ? minAmount : minUsdt;
+  }
+
+  /** The older name of {@link #getMinAmount()}, the same value. */
   public BigDecimal getMinUsdt() {
     return minUsdt;
   }

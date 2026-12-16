@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.0 (2026-12-17)
+
+For 2Pay B2B API 1.9.0: stablecoins.
+
+- `quotes.create` takes an optional `asset` (`"USDT"` or `"USDC"`; left out, USDT as before).
+- `Quote` and `Order` have `asset`; `Currency` can be `"USDC"`.
+- `Rates` has `asset` (`"USDT"`, the top-level prices) and `assets`, every stablecoin you can
+  trade now (`AssetRates`); `SideRates` has `minAmount`, the new name of `minUsdt` (kept).
+- `ASSETS`, `Asset`, `AssetRates`; error code `UNSUPPORTED_ASSET`.
+
 ## 1.0.2 (2026-12-16)
 
 No code changes. The source now lives in the public repository

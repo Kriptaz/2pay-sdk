@@ -7,7 +7,19 @@ namespace TwoPay.Sdk;
 
 #pragma warning disable CS1591 // Members named as the API's fields; openapi/openapi.yaml and app.2pay.az/docs describe each.
 
-/// <summary>A USDT network.</summary>
+/// <summary>
+/// A stablecoin 2Pay trades: USDT (Tether), open to every company, and USDC (Circle, not on TRC20,
+/// TON or MANTLE), once 2Pay opens it to yours. <see cref="Rates.Assets"/> lists the ones you can trade now.
+/// </summary>
+public enum Asset
+{
+    /// <summary>A stablecoin this version of the SDK does not know.</summary>
+    Unknown = 0,
+    [EnumMember(Value = "USDT")] USDT,
+    [EnumMember(Value = "USDC")] USDC,
+}
+
+/// <summary>A network (USDC is not on TRC20, TON or MANTLE).</summary>
 public enum Network
 {
     /// <summary>A network this version of the SDK does not know.</summary>
@@ -22,7 +34,7 @@ public enum Network
     [EnumMember(Value = "MANTLE")] MANTLE,
 }
 
-/// <summary>Buy USDT for AZN, or sell USDT for AZN.</summary>
+/// <summary>Buy a stablecoin for AZN, or sell it for AZN.</summary>
 public enum Side
 {
     /// <summary>A side this version of the SDK does not know.</summary>
@@ -54,6 +66,7 @@ public enum Currency
     Unknown = 0,
     [EnumMember(Value = "AZN")] AZN,
     [EnumMember(Value = "USDT")] USDT,
+    [EnumMember(Value = "USDC")] USDC,
 }
 
 /// <summary>What the sandbox simulator does to an order.</summary>
@@ -100,7 +113,7 @@ public abstract class ApiResource
     public ResponseInfo? LastResponse { get; internal set; }
 }
 
-/// <summary>An amount: AZN with 2 decimals, USDT with 6.</summary>
+/// <summary>An amount: AZN with 2 decimals, a stablecoin (USDT, USDC) with 6.</summary>
 public sealed class Money
 {
     public decimal Amount { get; init; }
@@ -112,7 +125,7 @@ public sealed class Money
 
 public sealed class Fees
 {
-    /// <summary>The network fee, in USDT.</summary>
+    /// <summary>The network fee, in the order's stablecoin.</summary>
     public Money Network { get; init; } = new();
 
     /// <summary>2Pay's fee as a fraction, e.g. 0.015.</summary>
@@ -124,9 +137,13 @@ public sealed class SideRates
     public decimal Rate { get; init; }
     public decimal PlatformRate { get; init; }
 
-    /// <summary>USDT per network, keyed by the network's API value (e.g. <c>TRC20</c>).</summary>
+    /// <summary>The fee in the stablecoin per network, keyed by the network's API value (e.g. <c>TRC20</c>).</summary>
     public IReadOnlyDictionary<string, decimal> NetworkFees { get; init; } = new Dictionary<string, decimal>();
 
+    /// <summary>Smallest order in the stablecoin: for a buy what is received after fees, for a sell what is sent.</summary>
+    public decimal MinAmount { get; init; }
+
+    /// <summary>The older name of <see cref="MinAmount"/>, the same value.</summary>
     public decimal MinUsdt { get; init; }
 
     /// <summary>The fee on one network, or null.</summary>
@@ -134,12 +151,41 @@ public sealed class SideRates
         NetworkFees.TryGetValue(network.ToApiValue(), out var fee) ? fee : null;
 }
 
-public sealed class Rates : ApiResource
+/// <summary>One stablecoin's prices and the networks open for it now (an entry of <see cref="Rates.Assets"/>).</summary>
+public sealed class AssetRates
 {
+    public Asset Asset { get; init; }
     public SideRates Buy { get; init; } = new();
     public SideRates Sell { get; init; } = new();
     public IReadOnlyList<Network> BuyNetworks { get; init; } = Array.Empty<Network>();
     public IReadOnlyList<Network> SellNetworks { get; init; } = Array.Empty<Network>();
+}
+
+/// <summary>
+/// Current rates: the top-level prices and networks are USDT's; <see cref="Assets"/> lists every
+/// stablecoin you can trade now, USDT first.
+/// </summary>
+public sealed class Rates : ApiResource
+{
+    /// <summary><see cref="Asset.USDT"/>: the top-level prices are USDT's.</summary>
+    public Asset Asset { get; init; } = Asset.USDT;
+    public SideRates Buy { get; init; } = new();
+    public SideRates Sell { get; init; } = new();
+    public IReadOnlyList<Network> BuyNetworks { get; init; } = Array.Empty<Network>();
+    public IReadOnlyList<Network> SellNetworks { get; init; } = Array.Empty<Network>();
+
+    /// <summary>Every stablecoin you can trade now, USDT first, each with its own prices and networks.</summary>
+    public IReadOnlyList<AssetRates> Assets { get; init; } = Array.Empty<AssetRates>();
+
+    /// <summary>One stablecoin's prices and networks, or null when you can't trade it now.</summary>
+    public AssetRates? FindAsset(Asset asset)
+    {
+        foreach (var a in Assets)
+        {
+            if (a.Asset == asset) return a;
+        }
+        return null;
+    }
     public bool OrdersPaused { get; init; }
     public DateTimeOffset FetchedAt { get; init; }
 }
@@ -149,6 +195,9 @@ public sealed class Quote : ApiResource
 {
     public string Id { get; init; } = "";
     public Side Side { get; init; }
+
+    /// <summary>The stablecoin bought or sold.</summary>
+    public Asset Asset { get; init; } = Asset.USDT;
     public Network Network { get; init; }
     public Money Send { get; init; } = new();
     public Money Receive { get; init; } = new();
@@ -157,7 +206,7 @@ public sealed class Quote : ApiResource
     public DateTimeOffset ExpiresAt { get; init; }
 }
 
-/// <summary>How to pay for an order: a bank transfer (buy) or a USDT deposit (sell).</summary>
+/// <summary>How to pay for an order: a bank transfer (buy) or a stablecoin deposit (sell).</summary>
 public sealed class PaymentInstructions
 {
     /// <summary><c>bank_transfer</c> or <c>crypto_deposit</c>.</summary>
@@ -173,13 +222,15 @@ public sealed class PaymentInstructions
     public bool? Paused { get; init; }
 }
 
-/// <summary>What a completed sale paid out, for the USDT that arrived.</summary>
+/// <summary>What a completed sale paid out, for the stablecoin that arrived.</summary>
 public sealed class Payout
 {
     public Money Amount { get; init; } = new();
+
+    /// <summary>The stablecoin that amount was paid for (USDC too, under this name; its currency says which).</summary>
     public Money Usdt { get; init; } = new();
 
-    /// <summary>Whether the amount differs from the quote's because a different amount of USDT arrived.</summary>
+    /// <summary>Whether the amount differs from the quote's because a different amount of the stablecoin arrived.</summary>
     public bool Adjusted { get; init; }
 }
 
@@ -191,6 +242,9 @@ public sealed class Order : ApiResource
     public string ClientOrderId { get; init; } = "";
     public Side Side { get; init; }
     public OrderStatus Status { get; init; }
+
+    /// <summary>The stablecoin bought or sold.</summary>
+    public Asset Asset { get; init; } = Asset.USDT;
     public Network Network { get; init; }
     public string? WalletAddress { get; init; }
     public Money Send { get; init; } = new();

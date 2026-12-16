@@ -1,13 +1,14 @@
 openapi: 3.1.0
 info:
   title: 2Pay B2B API
-  version: "1.8.0"
-  summary: USDT liquidity and settlement in Azerbaijani manat for banks and fintechs.
+  version: "1.9.0"
+  summary: Stablecoin (USDT, USDC) liquidity and settlement in Azerbaijani manat for banks and fintechs.
   description: |
-    2Pay is a USDT infrastructure provider for banks, fintechs, wallets and payment
-    providers: your company buys USDT for AZN, or sells USDT for AZN, through one
-    signed REST API. Every payment is checked by a 2Pay operator before USDT or AZN
-    is sent; nothing is paid out automatically.
+    2Pay is a stablecoin infrastructure provider for banks, fintechs, wallets and
+    payment providers: your company buys stablecoins (USDT, and USDC once 2Pay opens
+    it to you) for AZN, or sells them for AZN, through one signed REST API. Every
+    payment is checked by a 2Pay operator before the stablecoin or AZN is sent;
+    nothing is paid out automatically.
 
     The full guide, with signing samples in several languages, is at
     https://app.2pay.az/docs. This file is served at `GET /v1/openapi.yaml`.
@@ -64,14 +65,36 @@ info:
     - JSON in UTF-8, at most 64 KB per request body (`400 VALIDATION_ERROR`
       beyond that). Unknown fields are ignored; malformed JSON is a
       `400 VALIDATION_ERROR`.
-    - Money is a decimal string: AZN with 2 decimals, USDT with 6. Rates are AZN
-      per 1 USDT. Fee rates are fractions (`0.015` = 1.5%).
+    - Money is a decimal string: AZN with 2 decimals, a stablecoin (USDT, USDC) with
+      6. Rates are AZN per 1 unit of the stablecoin. Fee rates are fractions
+      (`0.015` = 1.5%).
     - Times are ISO 8601 in UTC with milliseconds, e.g. `2026-10-15T09:35:58.410Z`.
     - Every response carries an `X-Request-Id` (quote it when you contact 2Pay);
       signed responses are `Cache-Control: no-store`.
     - Errors are `{"error": {"code": "...", "message": "..."}}` with a stable `code`
       (see `ErrorCode`) and an English `message`. Validation messages start with the
       field name (`amount: AZN amount with at most 2 decimals`).
+
+    ## Stablecoins
+    2Pay trades USDT (issued by Tether) and USDC (issued by Circle). Every company
+    trades USDT; 2Pay opens USDC, and later stablecoins, to a company on request.
+    - `GET /v1/rates` keeps USDT's prices at the top level, as before, and lists every
+      stablecoin your company can trade now in `assets` (USDT first), each with its
+      own prices, fees, minimums and networks.
+    - `POST /v1/quotes` takes `asset` (`USDT` or `USDC`); left out, it is `USDT`, so
+      an integration written before version 1.9.0 works unchanged. Quotes and orders
+      carry their `asset`, and stablecoin amounts carry its code in `currency`.
+    - A stablecoin 2Pay does not offer to your company now is refused with
+      `422 UNSUPPORTED_ASSET`. The sandbox offers every stablecoin to every company,
+      so you can build with USDC before 2Pay opens it to you on the live API.
+    - USDC is offered on BNB Chain (BEP20), Solana, Arbitrum One, Avalanche C-Chain
+      and Ethereum (ERC20), not on TRON, TON or Mantle (`422 UNSUPPORTED_NETWORK`).
+      On BNB Chain it is Binance's pegged USDC (18 decimals on chain, 6 in the API).
+    - A sell's deposit address takes every stablecoin of its network: send exactly
+      the order's `asset`. Another token sent there does not pay the order.
+
+    Where this document says USDT about an order (the amount you send or receive,
+    network fees, minimums, the freeze checks), read the order's stablecoin.
 
     ## Rate limits
     120 requests per minute per API key (counted after the signature check) and
@@ -80,11 +103,13 @@ info:
     `GET /v1/openapi.yaml` is not limited.
 
     ## Limits
-    - Minimum order in USDT: `buy.minUsdt` and `sell.minUsdt` in `GET /v1/rates`,
-      15 USDT each now; 2Pay may change them. For a buy it is the USDT you receive,
-      after fees; for a sell, the USDT you send. Checked when the quote is made, and
-      again for a sell when the order is placed (`422 AMOUNT_OUT_OF_RANGE`,
-      `Minimum order is 15 USDT received, after fees` or `Minimum order is 15 USDT sent`).
+    - Minimum order in the stablecoin: `buy.minAmount` and `sell.minAmount` of each
+      stablecoin in `GET /v1/rates` (`minUsdt`, its older name, carries the same
+      value), 15 each now; 2Pay may change them. For a buy it is the stablecoin you
+      receive, after fees; for a sell, the stablecoin you send. Checked when the
+      quote is made, and again for a sell when the order is placed
+      (`422 AMOUNT_OUT_OF_RANGE`, `Minimum order is 15 USDT received, after fees` or
+      `Minimum order is 15 USDT sent`; a USDC order says USDC).
     - Minimum order value: 10 AZN (the AZN side: what you pay for a buy, what you
       receive for a sell). An amount too small to cover the fees is refused too.
     - Maximum per order: your company's `maxOrderAzn` (default 100,000 AZN),
@@ -104,8 +129,8 @@ info:
     3. Pay within the payment window (2 hours, `paymentDeadline`) as
        `paymentInstructions` say:
        - **buy**: transfer the AZN to `bankAccount` with `reference` (the order's
-         2Pay reference) in the transfer description. USDT goes to `walletAddress`.
-       - **sell**: send exactly `amount` USDT on `network` to `address`, 2Pay's
+         2Pay reference) in the transfer description. The stablecoin goes to `walletAddress`.
+       - **sell**: send exactly `amount` of the order's `asset` on `network` to `address`, 2Pay's
          deposit address for that network (one address per network, shared by all
          customers, so report your transaction). The order asks for its own amount:
          the quote's USDT cut to whole cents plus 0.01–0.99 USDT (below the quote's
@@ -118,7 +143,7 @@ info:
          is `true` (see "Paused selling").
     4. `POST /v1/orders/{id}/payment` with your bank transfer reference (buy) or the
        transaction hash (sell). The order becomes `payment_submitted`.
-    5. A 2Pay operator checks the payment and completes the order (USDT sent, or
+    5. A 2Pay operator checks the payment and completes the order (stablecoin sent, or
        AZN paid) or rejects it with a reason. Every change is sent to your webhook.
        From 20,000 AZN, so for most partner orders, two different 2Pay staff members
        approve it: the order stays `payment_submitted` until the second approval and
@@ -144,7 +169,7 @@ info:
     `clientOrderId`.
 
     ## Receiving address checks
-    `walletAddress` (buy) must be a wallet that can receive USDT on the quote's
+    `walletAddress` (buy) must be a wallet that can receive the stablecoin on the quote's
     network, or the order is refused with `422 INVALID_ADDRESS` and a message that
     says why: not an address (a link, email or name), the wrong format or a typo
     (TRON base58 and EVM EIP-55 checksums), an address of another network (for
@@ -158,22 +183,27 @@ info:
     wallet and is accepted, as is a new address with no transactions. When the
     blockchain lookup is not available the offline checks decide.
 
-    2Pay also checks whether Tether has frozen USDT on `walletAddress`: the
-    issuer's freeze list on TRON, Ethereum, Arbitrum, Avalanche and Mantle, the
-    state of the wallet's USDT token account on Solana, the jetton wallet status on
-    TON (BNB Chain USDT has no issuer freeze). A frozen address is refused with
-    `422 INVALID_ADDRESS` and `Tether has frozen USDT on this address, so 2Pay won't
-    send USDT to it. Enter another wallet address.`; when this check gets no answer,
-    the order is placed. 2Pay checks the address again before it sends the USDT:
-    if Tether froze it after the order was placed, 2Pay does not send it. A 2Pay
+    2Pay also checks whether the stablecoin's issuer has frozen it on `walletAddress`.
+    USDT (Tether): the issuer's freeze list on TRON, Ethereum, Arbitrum, Avalanche and
+    Mantle, the state of the wallet's USDT token account on Solana, the jetton wallet
+    status on TON (BNB Chain USDT has no issuer freeze). USDC (Circle): Circle's
+    blacklist on Ethereum, Arbitrum and Avalanche, the state of the wallet's USDC
+    token account on Solana (BNB Chain's pegged USDC has no issuer freeze). A frozen
+    address is refused with `422 INVALID_ADDRESS` and `Tether has frozen USDT on this
+    address, so 2Pay won't send USDT to it. Enter another wallet address.` (for USDC:
+    `Circle has frozen USDC on this address, …`); when this check gets no answer,
+    the order is placed. 2Pay checks the address again before it sends the
+    stablecoin: if its issuer froze it after the order was placed, 2Pay does not
+    send it. A 2Pay
     operator rejects the order with a reason that says so (`rejectionReason`), and
     2Pay refunds the AZN you paid by bank transfer, outside the API. Neither happens
-    by itself, and no status or webhook follows the refund. The check reads only
-    Tether's own freeze, from public blockchain providers.
+    by itself, and no status or webhook follows the refund. The check reads only the
+    issuer's own freeze (Tether's or Circle's), from public blockchain providers.
 
     ## Paused selling
-    2Pay pauses selling on a network while Tether has frozen its deposit address
-    there, or a blockchain provider says it has and 2Pay is confirming it. While it
+    2Pay pauses selling on a network while a stablecoin's issuer (Tether, Circle) has
+    frozen its deposit address there, or a blockchain provider says it has and 2Pay
+    is confirming it. While it
     is paused, `GET /v1/rates` leaves the network out of `sellNetworks`, and sell
     quotes and orders on it get `422 UNSUPPORTED_NETWORK` (`Selling on this network
     is paused for now: use another network or try again later`). An open sell order
@@ -233,10 +263,12 @@ paths:
       tags: [Rates]
       summary: Current rates and fees
       description: |
-        Buy and sell rates (AZN per 1 USDT) with the platform fee, the network fee
-        per network and the minimum order in USDT, and the networks you can buy and
-        sell on now. Prices move; a quote locks one. `ordersPaused: true` while 2Pay
-        has paused new orders (see "Paused ordering").
+        Buy and sell rates (AZN per 1 unit of the stablecoin) with the platform fee,
+        the network fee per network and the minimum order in the stablecoin, and the
+        networks you can buy and sell on now: USDT's at the top level, and every
+        stablecoin your company can trade now in `assets` (see "Stablecoins"). Prices
+        move; a quote locks one. `ordersPaused: true` while 2Pay has paused new orders
+        (see "Paused ordering").
       operationId: getRates
       responses:
         "200":
@@ -256,13 +288,14 @@ paths:
       tags: [Orders]
       summary: Lock a price for 5 minutes
       description: |
-        Prices a buy (`amount` in AZN) or a sell (`amount` in USDT) on one network and
-        locks the rate and fees for 5 minutes. The quote is good for one order.
+        Prices a buy (`amount` in AZN) or a sell (`amount` in the stablecoin) of one
+        stablecoin (`asset`, USDT when left out) on one network and locks the rate and
+        fees for 5 minutes. The quote is good for one order.
         The AZN value must be at least 10 AZN and at most your `maxOrderAzn`. A buy
-        must bring at least `buy.minUsdt` USDT after fees, and a sell must send at
-        least `sell.minUsdt` USDT (15 USDT each now, see `GET /v1/rates`).
-        Buying is possible only on the networks in `buyNetworks`, and selling only on
-        those in `sellNetworks`, of `GET /v1/rates`. While 2Pay has paused new orders
+        must bring at least the stablecoin's `buy.minAmount` after fees, and a sell must
+        send at least its `sell.minAmount` (15 each now, see `GET /v1/rates`).
+        Buying is possible only on the stablecoin's `buyNetworks`, and selling only on
+        its `sellNetworks`, of `GET /v1/rates`. While 2Pay has paused new orders
         the answer is `409 ORDERS_PAUSED` (see "Paused ordering").
       operationId: createQuote
       requestBody:
@@ -273,6 +306,7 @@ paths:
             examples:
               buy: { value: { side: buy, amount: "1700.00", network: TRC20 } }
               sell: { value: { side: sell, amount: "1000", network: TRC20 } }
+              buyUsdc: { value: { side: buy, asset: USDC, amount: "1700.00", network: ERC20 } }
       responses:
         "201":
           description: Quote
@@ -281,7 +315,7 @@ paths:
               schema: { $ref: "#/components/schemas/Quote" }
         "400":
           $ref: "#/components/responses/BadRequest"
-          description: "`VALIDATION_ERROR`: `side`, or `amount` not a decimal of at most 12 integer digits and 2 (AZN) or 6 (USDT) decimals"
+          description: "`VALIDATION_ERROR`: `side`, or `amount` not a decimal of at most 12 integer digits and 2 (AZN) or 6 (stablecoin) decimals"
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409":
@@ -289,7 +323,7 @@ paths:
           description: "`ORDERS_PAUSED`: 2Pay has paused new orders for now (see \"Paused ordering\")"
         "422":
           $ref: "#/components/responses/Unprocessable"
-          description: "`UNSUPPORTED_NETWORK` (unknown network, or buying or selling on it is not available right now, or selling on it is paused) or `AMOUNT_OUT_OF_RANGE` (below 10 AZN, above `maxOrderAzn`, under `minUsdt` (buy: the USDT received after fees; sell: the USDT sent), or too small to cover the fees)"
+          description: "`UNSUPPORTED_ASSET` (a stablecoin 2Pay does not offer to your company now), `UNSUPPORTED_NETWORK` (unknown network, the stablecoin is not offered on it, or buying or selling on it is not available right now, or selling on it is paused) or `AMOUNT_OUT_OF_RANGE` (below 10 AZN, above `maxOrderAzn`, under `minAmount` (buy: the stablecoin received after fees; sell: the stablecoin sent), or too small to cover the fees)"
         "429": { $ref: "#/components/responses/RateLimited" }
         "500": { $ref: "#/components/responses/InternalError" }
         "503":
@@ -354,7 +388,7 @@ paths:
           description: "`QUOTE_EXPIRED`, `QUOTE_ALREADY_USED`, `IDEMPOTENCY_CONFLICT`, `ORDERS_PAUSED` (2Pay has paused new orders for now; a replay of an order placed before still answers 200) or `AMOUNT_BUSY` (sell: every USDT amount near the quote's is taken by another open sale on the network; ask for a slightly different amount)"
         "422":
           $ref: "#/components/responses/Unprocessable"
-          description: "`INVALID_ADDRESS` (buy), `LIMIT_EXCEEDED` (daily limit), `AMOUNT_OUT_OF_RANGE` (sell: the limits changed, or `sell.minUsdt` was raised, since the quote) or `UNSUPPORTED_NETWORK` (buying or selling on the network was turned off since the quote, or selling on it is paused)"
+          description: "`INVALID_ADDRESS` (buy), `LIMIT_EXCEEDED` (daily limit), `AMOUNT_OUT_OF_RANGE` (sell: the limits changed, or `sell.minAmount` was raised, since the quote), `UNSUPPORTED_ASSET` (the quote's stablecoin was switched off, or closed to your company, since the quote) or `UNSUPPORTED_NETWORK` (buying or selling on the network was turned off since the quote, or selling on it is paused)"
         "429": { $ref: "#/components/responses/RateLimited" }
         "500": { $ref: "#/components/responses/InternalError" }
         "503": { $ref: "#/components/responses/Unavailable" }
@@ -791,10 +825,11 @@ components:
         | 409 | `TX_ALREADY_USED` | The transaction hash was already reported for another order |
         | 409 | `AMOUNT_BUSY` | Sell: every USDT amount near the quote's is taken by another open sale on the network; ask for a slightly different amount |
         | 409 | `ORDERS_PAUSED` | 2Pay has paused new quotes and orders for now (see "Paused ordering"); orders already placed go on |
-        | 422 | `AMOUNT_OUT_OF_RANGE` | Below 10 AZN, above your `maxOrderAzn`, under the minimum in USDT (`minUsdt` in `GET /v1/rates`: buy, the USDT received after fees; sell, the USDT sent), or too small to cover the fees |
+        | 422 | `AMOUNT_OUT_OF_RANGE` | Below 10 AZN, above your `maxOrderAzn`, under the minimum in the stablecoin (`minAmount` in `GET /v1/rates`: buy, what you receive after fees; sell, what you send), or too small to cover the fees |
         | 422 | `LIMIT_EXCEEDED` | The order would pass your daily limit |
-        | 422 | `UNSUPPORTED_NETWORK` | Unknown network, or buying or selling on it is not available right now, or selling on it is paused (see "Paused selling") |
-        | 422 | `INVALID_ADDRESS` | `walletAddress` is refused for the network: it can't receive USDT there, or Tether has frozen USDT on it (see "Receiving address checks") |
+        | 422 | `UNSUPPORTED_ASSET` | A stablecoin 2Pay does not offer to your company now (see "Stablecoins") |
+        | 422 | `UNSUPPORTED_NETWORK` | Unknown network, the stablecoin is not offered on it, or buying or selling on it is not available right now, or selling on it is paused (see "Paused selling") |
+        | 422 | `INVALID_ADDRESS` | `walletAddress` is refused for the network: it can't receive the stablecoin there, or its issuer (Tether, Circle) has frozen it on it (see "Receiving address checks") |
         | 429 | `RATE_LIMITED` | Over 120 requests a minute for the key or 300 for the IP |
         | 500 | `INTERNAL_ERROR` | Unexpected failure on 2Pay's side |
         | 503 | `RATE_UNAVAILABLE` | No live rate right now |
@@ -819,12 +854,19 @@ components:
         - ORDERS_PAUSED
         - AMOUNT_OUT_OF_RANGE
         - LIMIT_EXCEEDED
+        - UNSUPPORTED_ASSET
         - UNSUPPORTED_NETWORK
         - INVALID_ADDRESS
         - RATE_LIMITED
         - INTERNAL_ERROR
         - RATE_UNAVAILABLE
         - SERVICE_UNAVAILABLE
+    Asset:
+      type: string
+      description: |
+        The stablecoin: USDT (Tether) or USDC (Circle, not on TRC20, TON or MANTLE).
+        Which ones your company can trade now: `assets` in `GET /v1/rates`.
+      enum: [USDT, USDC]
     Network:
       type: string
       description: |
@@ -835,7 +877,7 @@ components:
     Side:
       type: string
       enum: [buy, sell]
-      description: "`buy`: you pay AZN and receive USDT. `sell`: you send USDT and receive AZN."
+      description: "`buy`: you pay AZN and receive the stablecoin. `sell`: you send the stablecoin and receive AZN."
     Status:
       type: string
       description: |
@@ -843,11 +885,11 @@ components:
         `payment_submitted`: you reported the payment; a 2Pay operator is checking it
         (from 20,000 AZN two staff members approve the order, and it stays in this
         status until the second approval).
-        `completed`: 2Pay sent the USDT (buy) or paid the AZN (sell). On a sell,
+        `completed`: 2Pay sent the stablecoin (buy) or paid the AZN (sell). On a sell,
         `payout` gives the AZN paid and the USDT it was paid for; it differs from
         `receive` and `send` when 2Pay paid for a different amount that arrived.
         `rejected`: the operator could not confirm the payment, or rejected a buy
-        whose `walletAddress` Tether froze after the order was placed
+        whose `walletAddress` the stablecoin's issuer froze after the order was placed
         (`rejectionReason` says why).
         `expired`: the payment window ended; not reopened.
         `cancelled`: you cancelled before paying.
@@ -862,53 +904,80 @@ components:
       properties:
         amount:
           $ref: "#/components/schemas/Decimal"
-          description: AZN with 2 decimals, USDT with 6
-        currency: { type: string, enum: [AZN, USDT] }
+          description: AZN with 2 decimals, a stablecoin with 6
+        currency: { type: string, enum: [AZN, USDT, USDC] }
     Fees:
       type: object
       required: [network, platformRate]
       properties:
         network:
           $ref: "#/components/schemas/Money"
-          description: Network fee, in USDT (taken from the USDT you receive on a buy, and from the USDT you send on a sell)
+          description: Network fee, in the order's stablecoin (taken from what you receive on a buy, and from what you send on a sell)
         platformRate:
           $ref: "#/components/schemas/Decimal"
           description: Platform fee as a fraction, 0.015 = 1.5%
     SideRates:
       type: object
-      required: [rate, platformRate, networkFees, minUsdt]
+      required: [rate, platformRate, networkFees, minAmount, minUsdt]
       properties:
         rate:
           $ref: "#/components/schemas/Decimal"
-          description: AZN per 1 USDT
+          description: AZN per 1 unit of the stablecoin
         platformRate:
           $ref: "#/components/schemas/Decimal"
           description: Platform fee as a fraction, 0.015 = 1.5%
         networkFees:
           type: object
-          description: Network fee in USDT per network id, for every network (also those not offered now)
+          description: Network fee in the stablecoin per network id, for every network of the stablecoin (also those not offered now)
           additionalProperties: { $ref: "#/components/schemas/Decimal" }
           examples: [{ TRC20: "1", ERC20: "5" }]
-        minUsdt:
+        minAmount:
           $ref: "#/components/schemas/Decimal"
           description: |
-            Smallest order in USDT: for a buy, the USDT received after fees; for a sell,
-            the USDT sent. 15 now; 2Pay may change it.
+            Smallest order in the stablecoin: for a buy, what is received after fees; for
+            a sell, what is sent. 15 now; 2Pay may change it.
           examples: ["15"]
+        minUsdt:
+          $ref: "#/components/schemas/Decimal"
+          description: The older name of `minAmount`, the same value (also for USDC).
+          examples: ["15"]
+    AssetRates:
+      type: object
+      required: [asset, buy, sell, buyNetworks, sellNetworks]
+      description: One stablecoin's prices and networks.
+      properties:
+        asset: { $ref: "#/components/schemas/Asset" }
+        buy: { $ref: "#/components/schemas/SideRates" }
+        sell: { $ref: "#/components/schemas/SideRates" }
+        buyNetworks:
+          type: array
+          description: Networks you can buy this stablecoin on now.
+          items: { $ref: "#/components/schemas/Network" }
+        sellNetworks:
+          type: array
+          description: Networks you can sell this stablecoin on now (open for selling, 2Pay has a deposit address there, and selling is not paused)
+          items: { $ref: "#/components/schemas/Network" }
     Rates:
       type: object
-      required: [buy, sell, buyNetworks, sellNetworks, ordersPaused, fetchedAt]
+      required: [asset, buy, sell, buyNetworks, sellNetworks, assets, ordersPaused, fetchedAt]
       description: |
-        The market price is the median USDT/USD price of Kraken, Coinbase and Bitstamp
-        times the Central Bank of Azerbaijan's USD/AZN rate; each side has its own
-        margin and fees, or a rate fixed by 2Pay.
+        The top-level `asset`, `buy`, `sell`, `buyNetworks` and `sellNetworks` are
+        USDT's, as before other stablecoins; `assets` lists every stablecoin your
+        company can trade now, USDT first, with the same fields.
 
-        A buy of `A` AZN receives `A / rate × (1 − platformRate) − network fee` USDT,
-        rounded down to 6 decimals. A sell of `U` USDT receives
+        The market price is the median stablecoin/USD price of Kraken, Coinbase and
+        Bitstamp times the Central Bank of Azerbaijan's USD/AZN rate; each stablecoin
+        and side has its own margin and fees, or a rate fixed by 2Pay.
+
+        A buy of `A` AZN receives `A / rate × (1 − platformRate) − network fee` of the
+        stablecoin, rounded down to 6 decimals. A sell of `U` of the stablecoin receives
         `(U − network fee) × rate × (1 − platformRate)` AZN, rounded down to 2 decimals.
         A sell paid for the USDT that arrived (`payout.adjusted`) uses the same formula
         with the order's own `rate` and `fees`, not the current ones, applied to that USDT.
       properties:
+        asset:
+          $ref: "#/components/schemas/Asset"
+          description: "`USDT`: the top-level prices are USDT's"
         buy: { $ref: "#/components/schemas/SideRates" }
         sell: { $ref: "#/components/schemas/SideRates" }
         buyNetworks:
@@ -919,6 +988,10 @@ components:
           type: array
           description: Networks you can sell USDT on now (open for selling, 2Pay has a deposit address there, and selling is not paused)
           items: { $ref: "#/components/schemas/Network" }
+        assets:
+          type: array
+          description: Every stablecoin your company can trade now, USDT first (see "Stablecoins").
+          items: { $ref: "#/components/schemas/AssetRates" }
         ordersPaused:
           type: boolean
           description: |
@@ -930,29 +1003,33 @@ components:
       required: [side, amount, network]
       properties:
         side: { $ref: "#/components/schemas/Side" }
+        asset:
+          $ref: "#/components/schemas/Asset"
+          description: The stablecoin bought or sold; `USDT` when left out.
         amount:
           type: string
           pattern: '^\d{1,12}(\.\d{1,6})?$'
           description: |
             What you send, as a decimal string of at most 12 integer digits: AZN with up
-            to 2 decimals for a buy, USDT with up to 6 decimals for a sell.
+            to 2 decimals for a buy, the stablecoin with up to 6 decimals for a sell.
         network: { $ref: "#/components/schemas/Network" }
     Quote:
       type: object
-      required: [id, side, network, send, receive, rate, fees, expiresAt]
+      required: [id, side, asset, network, send, receive, rate, fees, expiresAt]
       properties:
         id: { type: string, format: uuid }
         side: { $ref: "#/components/schemas/Side" }
+        asset: { $ref: "#/components/schemas/Asset" }
         network: { $ref: "#/components/schemas/Network" }
         send:
           $ref: "#/components/schemas/Money"
-          description: What you pay (AZN for a buy, USDT for a sell)
+          description: What you pay (AZN for a buy, the stablecoin for a sell)
         receive:
           $ref: "#/components/schemas/Money"
           description: What you get, after fees
         rate:
           $ref: "#/components/schemas/Decimal"
-          description: AZN per 1 USDT
+          description: AZN per 1 unit of the stablecoin
         fees: { $ref: "#/components/schemas/Fees" }
         expiresAt:
           type: string
@@ -971,7 +1048,7 @@ components:
           type: string
           maxLength: 128
           description: |
-            Buy only, required: where 2Pay sends the USDT, on the quote's network
+            Buy only, required: where 2Pay sends the stablecoin, on the quote's network
             (checked, see "Receiving address checks"). Leave it out for a sell.
     PaymentInput:
       type: object
@@ -1038,8 +1115,9 @@ components:
           type: boolean
           description: |
             `crypto_deposit` (sell) only, and present only when `true`: selling into
-            this order's deposit address is paused because Tether has frozen it, or may
-            have (2Pay is confirming it). Do not send USDT to `address`; the order's
+            this order's deposit address is paused because a stablecoin's issuer (Tether,
+            Circle) has frozen it, or may have (2Pay is confirming it). Do not send the
+            stablecoin to `address`; the order's
             status does not change. When the pause ends the field goes away, and webhook
             events with `data.change` `deposit_paused` and `deposit_resumed` mark both
             (see "Paused selling").
@@ -1051,6 +1129,7 @@ components:
         - clientOrderId
         - side
         - status
+        - asset
         - network
         - walletAddress
         - send
@@ -1072,11 +1151,12 @@ components:
         clientOrderId: { type: string }
         side: { $ref: "#/components/schemas/Side" }
         status: { $ref: "#/components/schemas/Status" }
+        asset: { $ref: "#/components/schemas/Asset" }
         network: { $ref: "#/components/schemas/Network" }
         walletAddress: { type: [string, "null"], description: Buy; null for a sell }
         send:
           $ref: "#/components/schemas/Money"
-          description: What you pay as ordered (AZN for a buy, USDT for a sell); it never changes
+          description: What you pay as ordered (AZN for a buy, the stablecoin for a sell); it never changes
         receive:
           $ref: "#/components/schemas/Money"
           description: |
@@ -1087,7 +1167,7 @@ components:
         paymentInstructions: { $ref: "#/components/schemas/PaymentInstructions" }
         paymentReference: { type: [string, "null"], description: Buy, the bank transfer reference you reported }
         depositTxHash: { type: [string, "null"], description: Sell, the transaction hash you reported }
-        payoutTxHash: { type: [string, "null"], description: "Buy: the USDT transfer to you, when the operator records it on completion" }
+        payoutTxHash: { type: [string, "null"], description: "Buy: the stablecoin transfer to you, when the operator records it on completion" }
         payout:
           description: |
             Sell, once `completed`: what 2Pay paid. `null` on a buy and on a sell until it
@@ -1107,8 +1187,8 @@ components:
       description: |
         What 2Pay paid for a completed sell. When `adjusted` is `false`, the order was
         paid as ordered: `amount` equals `receive` and `usdt` equals `send`. When less
-        USDT than `paymentInstructions.amount` arrived, a 2Pay operator may pay for the
-        USDT that arrived instead: the AZN is
+        of the stablecoin than `paymentInstructions.amount` arrived, a 2Pay operator may
+        pay for what arrived instead: the AZN is
         `(usdt − network fee) × rate × (1 − platformRate)` with the order's own `rate`
         and `fees`, rounded down to 2 decimals; any amount above zero can be paid, also
         one under the 10 AZN minimum. When more arrived, the order is paid as ordered.
@@ -1119,10 +1199,10 @@ components:
           description: The AZN paid to your payout account
         usdt:
           $ref: "#/components/schemas/Money"
-          description: The USDT that AZN was paid for, rounded down to 6 decimals (`amount` is priced from the exact USDT received, which can have more decimals on some networks)
+          description: The stablecoin that AZN was paid for (USDT or USDC, as the order's `asset`; the field keeps its name), rounded down to 6 decimals (`amount` is priced from the exact amount received, which can have more decimals on some networks)
         adjusted:
           type: boolean
-          description: "`true` when 2Pay paid for the USDT that arrived instead of the order's amount"
+          description: "`true` when 2Pay paid for the stablecoin that arrived instead of the order's amount"
     ApiKey:
       type: object
       required: [id, label, allowedIps, createdAt, lastUsedAt, revokedAt]

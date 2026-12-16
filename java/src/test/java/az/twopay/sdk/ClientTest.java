@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import az.twopay.sdk.model.Account;
+import az.twopay.sdk.model.Asset;
+import az.twopay.sdk.model.AssetRates;
 import az.twopay.sdk.model.Currency;
 import az.twopay.sdk.model.ListOrdersParams;
 import az.twopay.sdk.model.Network;
@@ -39,6 +41,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -189,6 +192,32 @@ class ClientTest {
       assertEquals(401, e.getStatus());
       assertEquals("INVALID_SIGNATURE", e.getCode());
       assertEquals("req_1", e.getRequestId());
+    }
+  }
+
+  @Nested
+  class Stablecoins {
+    @Test
+    void readsEveryStablecoinsRatesAndBuysUsdcWithItsAsset() {
+      Rates rates = client.rates().get();
+      assertEquals(Asset.USDT, rates.getAsset());
+      assertEquals(Arrays.asList(Asset.USDT, Asset.USDC), rates.getAssets().stream().map(AssetRates::getAsset).collect(Collectors.toList()));
+      AssetRates usdc = rates.findAsset(Asset.USDC).orElseThrow();
+      assertFalse(usdc.getBuyNetworks().contains(Network.TRC20));
+      assertEquals(new BigDecimal("15"), usdc.getBuy().getMinAmount());
+      assertEquals(new BigDecimal("15"), rates.getBuy().getMinUsdt());
+
+      Quote quote = client.quotes().create(QuoteRequest.buy(Asset.USDC, new BigDecimal("1700"), Network.BEP20));
+      assertEquals("{\"side\":\"buy\",\"asset\":\"USDC\",\"amount\":\"1700\",\"network\":\"BEP20\"}", api.last().body);
+      assertEquals(Asset.USDC, quote.getAsset());
+      assertEquals(Currency.USDC, quote.getReceive().getCurrency());
+      Order order = client.orders().create(OrderRequest.buy(quote.getId(), "usdc-1", "0x52908400098527886E0F7030069857D2E4169EE7"));
+      assertEquals(Asset.USDC, order.getAsset());
+      assertEquals(Currency.USDC, order.getReceive().getCurrency());
+
+      TwoPayApiException e = apiError(() -> client.quotes().create(QuoteRequest.sell(Asset.USDC, new BigDecimal("100"), Network.TRC20)));
+      assertEquals("UNSUPPORTED_NETWORK", e.getCode());
+      assertThrows(IllegalArgumentException.class, () -> new QuoteRequest(Side.BUY, Asset.UNKNOWN, "100", Network.BEP20));
     }
   }
 

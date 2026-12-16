@@ -55,6 +55,13 @@ internal static class Examples
         var latest = await twopay.Orders.GetAsync("inv-20261215-0042");
         Console.WriteLine(latest.Status);
 
+        var usdc = rates.FindAsset(Asset.USDC);
+        if (usdc is not null && usdc.BuyNetworks.Contains(Network.BEP20))
+        {
+            var q = await twopay.Quotes.CreateAsync(QuoteRequest.ForBuy(Asset.USDC, 1700.00m, Network.BEP20));
+            Console.WriteLine($"{q.Asset} {q.Receive.Currency}");
+        }
+
         var ct = CancellationToken.None;
         await foreach (var o in twopay.Orders.ListAllAsync(new ListOrdersOptions { Status = OrderStatus.Completed }, cancellationToken: ct))
         {

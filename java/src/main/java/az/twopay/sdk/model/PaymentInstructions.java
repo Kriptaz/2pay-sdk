@@ -45,7 +45,7 @@ public final class PaymentInstructions {
     return address;
   }
 
-  /** crypto_deposit: {@code true} while selling into this address is paused; do not send USDT then. */
+  /** crypto_deposit: {@code true} while selling into this address is paused; do not send the stablecoin then. */
   public boolean isPaused() {
     return Boolean.TRUE.equals(paused);
   }

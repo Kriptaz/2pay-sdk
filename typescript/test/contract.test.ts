@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import {
   API_VERSION,
+  ASSETS,
   ERROR_CODES,
   NETWORKS,
   OPERATIONS,
@@ -76,6 +77,7 @@ describe("OpenAPI contract", () => {
 
   it("has the API's enums", () => {
     expect([...ERROR_CODES]).toEqual(schemas.ErrorCode!.enum);
+    expect([...ASSETS]).toEqual(schemas.Asset!.enum);
     expect([...NETWORKS]).toEqual(schemas.Network!.enum);
     expect([...ORDER_STATUSES]).toEqual(schemas.Status!.enum);
     expect([...SIDES]).toEqual(schemas.Side!.enum);
@@ -87,6 +89,7 @@ describe("OpenAPI contract", () => {
     "Money",
     "Fees",
     "SideRates",
+    "AssetRates",
     "Rates",
     "QuoteInput",
     "Quote",

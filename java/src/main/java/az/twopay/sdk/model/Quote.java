@@ -8,6 +8,7 @@ import java.time.Instant;
 public final class Quote extends ApiResource {
   private String id;
   private Side side;
+  private Asset asset;
   private Network network;
   private Money send;
   private Money receive;
@@ -25,11 +26,16 @@ public final class Quote extends ApiResource {
     return side;
   }
 
+  /** The stablecoin bought or sold. */
+  public Asset getAsset() {
+    return asset;
+  }
+
   public Network getNetwork() {
     return network;
   }
 
-  /** What you pay: AZN for a buy, USDT for a sell. */
+  /** What you pay: AZN for a buy, the stablecoin for a sell. */
   public Money getSend() {
     return send;
   }
@@ -39,7 +45,7 @@ public final class Quote extends ApiResource {
     return receive;
   }
 
-  /** AZN per 1 USDT. */
+  /** AZN per 1 unit of the stablecoin. */
   public BigDecimal getRate() {
     return rate;
   }

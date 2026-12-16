@@ -20,7 +20,7 @@ public final class SimulateRequest {
     return new SimulateRequest(SimulateAction.COMPLETE, null, null);
   }
 
-  /** Complete a reported sell for the USDT that arrived (less than ordered: {@code payout.adjusted}). */
+  /** Complete a reported sell for the stablecoin that arrived (less than ordered: {@code payout.adjusted}). */
   public static SimulateRequest complete(BigDecimal usdtReceived) {
     return new SimulateRequest(SimulateAction.COMPLETE, null, Objects.requireNonNull(usdtReceived, "usdtReceived").toPlainString());
   }

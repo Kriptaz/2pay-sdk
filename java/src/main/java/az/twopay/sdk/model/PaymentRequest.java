@@ -17,7 +17,7 @@ public final class PaymentRequest {
     return new PaymentRequest(Objects.requireNonNull(reference, "reference"), null);
   }
 
-  /** A sell: the hash of the USDT transfer to 2Pay's deposit address. */
+  /** A sell: the hash of the stablecoin transfer to 2Pay's deposit address. */
   public static PaymentRequest txHash(String txHash) {
     return new PaymentRequest(null, Objects.requireNonNull(txHash, "txHash"));
   }

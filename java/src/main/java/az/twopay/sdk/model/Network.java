@@ -3,7 +3,7 @@ package az.twopay.sdk.model;
 import com.fasterxml.jackson.annotation.JsonEnumDefaultValue;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
-/** USDT networks, in 2Pay's order. */
+/** Networks, in 2Pay's order (USDC is not on TRC20, TON or MANTLE). */
 public enum Network {
   /** TRON (TRC20). */
   @JsonProperty("TRC20") TRC20,

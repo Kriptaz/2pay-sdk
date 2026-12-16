@@ -27,6 +27,7 @@ public enum ErrorCode
     [EnumMember(Value = "ORDERS_PAUSED")] OrdersPaused,
     [EnumMember(Value = "AMOUNT_OUT_OF_RANGE")] AmountOutOfRange,
     [EnumMember(Value = "LIMIT_EXCEEDED")] LimitExceeded,
+    [EnumMember(Value = "UNSUPPORTED_ASSET")] UnsupportedAsset,
     [EnumMember(Value = "UNSUPPORTED_NETWORK")] UnsupportedNetwork,
     [EnumMember(Value = "INVALID_ADDRESS")] InvalidAddress,
     [EnumMember(Value = "RATE_LIMITED")] RateLimited,
