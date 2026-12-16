@@ -12,10 +12,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <RestorePackagesPath>obj/packages</RestorePackagesPath>
+    <!-- The version the SDK project packs, so the smoke build always takes the package just packed. -->
+    <TwoPaySdkVersion>$([System.Text.RegularExpressions.Regex]::Replace($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../src/TwoPay.Sdk/TwoPay.Sdk.csproj')), '(?s)^.*?&lt;Version&gt;\s*([^&lt;\s]+)\s*&lt;/Version&gt;.*$', '$1'))</TwoPaySdkVersion>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(SmokePackage)' == 'true'">
-    <PackageReference Include="TwoPay.Sdk" Version="1.0.0" />
+    <PackageReference Include="TwoPay.Sdk" Version="[$(TwoPaySdkVersion)]" />
   </ItemGroup>
   <ItemGroup Condition="'$(SmokePackage)' != 'true'">
     <ProjectReference Include="..\src\TwoPay.Sdk\TwoPay.Sdk.csproj" />
