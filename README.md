@@ -81,8 +81,9 @@ environment. No one publishes from a laptop.
   `TWOPAY_SANDBOX_API_KEY` and `TWOPAY_SANDBOX_API_SECRET` are set
   (`TWOPAY_SANDBOX_BASE_URL` points it at another stack).
 - [`openapi-sync.yml`](.github/workflows/openapi-sync.yml) compares the copy with the live
-  document every day and opens a pull request when the API has changed, so the contract
-  tests show what each SDK must follow.
+  document every day. When the API has changed, it pushes the new document to the branch
+  `openapi-sync`, runs CI there, so the contract tests show what each SDK must follow, and
+  opens an issue with the link for the pull request.
 
 ## Releasing
 

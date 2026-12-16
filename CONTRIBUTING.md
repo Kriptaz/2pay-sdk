@@ -31,7 +31,8 @@ repository.
 
 ## When the API changes
 
-`openapi-sync.yml` opens a pull request with the new document. On that branch, update each
+`openapi-sync.yml` pushes the new document to the branch `openapi-sync` and opens an issue
+with the link for its pull request. On that branch, update each
 SDK's operations, types and enums, set its `API_VERSION` to the document's `info.version`,
 raise the SDK's own version (`package.json` and `src/version.ts`, `pom.xml` and
 `Version.java`, `TwoPay.Sdk.csproj` and `SdkInfo.cs`) and add a CHANGELOG entry.
