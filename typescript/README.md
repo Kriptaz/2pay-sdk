@@ -1,11 +1,11 @@
 # 2Pay SDK for Node.js and TypeScript
 
-The official client of the [2Pay B2B API](https://app.2pay.az/docs): buy and sell USDT for
-AZN from your own servers. It signs every request, retries what is safe to retry, keeps
+The official client of the [2Pay B2B API](https://app.2pay.az/docs): buy and sell stablecoins
+(USDT, USDC) for AZN from your own servers. It signs every request, retries what is safe to retry, keeps
 orders idempotent, verifies webhooks and gives you typed results and typed errors.
 
 - Node.js 20 or newer (ES modules and CommonJS), no runtime dependencies.
-- Written for API version **1.8.0** (`API_VERSION`); the full reference is at
+- Written for API version **1.9.0** (`API_VERSION`); the full reference is at
   [app.2pay.az/docs](https://app.2pay.az/docs).
 
 ```bash
@@ -53,12 +53,29 @@ A sell is the same with `side: "sell"`, `amount` in USDT, no `walletAddress`, an
 `{ txHash }` in step 3. `paymentInstructions` gives the exact USDT amount and 2Pay's
 deposit address; do not send while `paymentInstructions.paused` is `true`.
 
+## Stablecoins
+
+A quote without `asset` trades USDT, as before. USDC (Circle) is open to your company once
+2Pay opens it (in the sandbox, always); `rates.assets` lists every stablecoin you can trade
+now, each with its own prices, fees, minimums and networks:
+
+```ts
+const usdc = rates.assets.find((a) => a.asset === "USDC");
+if (usdc?.buyNetworks.includes("BEP20")) {
+  const quote = await twopay.quotes.create({ side: "buy", asset: "USDC", amount: "1700.00", network: "BEP20" });
+  // quote.asset === "USDC"; quote.receive.currency === "USDC"; the order carries asset too.
+}
+```
+
+USDC is not on TRC20, TON or Mantle (`UNSUPPORTED_NETWORK`); a coin not open to you is
+`UNSUPPORTED_ASSET`.
+
 ## Every call
 
 | Call | API |
 |---|---|
 | `twopay.rates.get()` | `GET /v1/rates` |
-| `twopay.quotes.create({ side, amount, network })` | `POST /v1/quotes` |
+| `twopay.quotes.create({ side, asset?, amount, network })` | `POST /v1/quotes` |
 | `twopay.orders.create({ quoteId, clientOrderId, walletAddress? })` | `POST /v1/orders` |
 | `twopay.orders.get(idOrClientOrderId)` | `GET /v1/orders/{id}` |
 | `twopay.orders.list({ status?, limit?, cursor? })` | `GET /v1/orders` (one page) |

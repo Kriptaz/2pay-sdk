@@ -13,12 +13,12 @@ public final class Payout {
     return amount;
   }
 
-  /** The USDT that AZN was paid for. */
+  /** The stablecoin that AZN was paid for (USDC too, under this name; its currency says which). */
   public Money getUsdt() {
     return usdt;
   }
 
-  /** {@code true} when 2Pay paid for the USDT that arrived instead of the order's amount. */
+  /** {@code true} when 2Pay paid for the stablecoin that arrived instead of the order's amount. */
   public boolean isAdjusted() {
     return adjusted;
   }

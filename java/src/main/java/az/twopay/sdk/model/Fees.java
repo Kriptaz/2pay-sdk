@@ -9,7 +9,7 @@ public final class Fees {
 
   private Fees() {}
 
-  /** Network fee in USDT (taken from the USDT you receive on a buy, from the USDT you send on a sell). */
+  /** Network fee in the order's stablecoin (taken from what you receive on a buy, from what you send on a sell). */
   public Money getNetwork() {
     return network;
   }

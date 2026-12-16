@@ -2,6 +2,7 @@ package az.twopay.sdk;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
@@ -373,12 +374,14 @@ final class MockApi implements AutoCloseable {
     String side = text(input, "side");
     String amount = text(input, "amount");
     String network = text(input, "network");
+    String asset = input.has("asset") ? text(input, "asset") : "USDT";
     if (!"buy".equals(side) && !"sell".equals(side)) throw new HttpError(400, "VALIDATION_ERROR", "side: buy or sell");
+    if (!"USDT".equals(asset) && !"USDC".equals(asset)) throw new HttpError(422, "UNSUPPORTED_ASSET", "asset: unsupported stablecoin (USDT or USDC)");
     String pattern = side.equals("buy") ? "\\d{1,12}(\\.\\d{1,2})?" : "\\d{1,12}(\\.\\d{1,6})?";
     if (amount == null || !amount.matches(pattern)) throw new HttpError(400, "VALIDATION_ERROR", "amount: malformed");
-    if (network == null || !NETWORKS.contains(network)) throw new HttpError(422, "UNSUPPORTED_NETWORK", "Unsupported network");
+    if (network == null || !networksOf(asset).contains(network)) throw new HttpError(422, "UNSUPPORTED_NETWORK", "Unsupported network");
     ObjectNode q = F.objectNode();
-    q.put("id", UUID.randomUUID().toString()).put("side", side).put("network", network).put("amount", amount);
+    q.put("id", UUID.randomUUID().toString()).put("side", side).put("asset", asset).put("network", network).put("amount", amount);
     q.put("expiresAt", System.currentTimeMillis() + WINDOW_MS).put("used", false);
     quotes.put(q.get("id").asText(), q);
     return quoteBody(q);
@@ -413,6 +416,7 @@ final class MockApi implements AutoCloseable {
     order.put("clientOrderId", clientOrderId);
     order.put("side", q.get("side").asText());
     order.put("status", "pending_payment");
+    order.put("asset", q.get("asset").asText());
     order.put("network", q.get("network").asText());
     if (buy) order.put("walletAddress", wallet.asText());
     else order.putNull("walletAddress");
@@ -535,7 +539,7 @@ final class MockApi implements AutoCloseable {
           } else {
             payout.set("amount", order.get("receive"));
           }
-          payout.putObject("usdt").put("amount", received.setScale(6, RoundingMode.HALF_UP).toPlainString()).put("currency", "USDT");
+          payout.putObject("usdt").put("amount", received.setScale(6, RoundingMode.HALF_UP).toPlainString()).put("currency", order.get("asset").asText());
           payout.put("adjusted", adjusted);
         }
       }
@@ -601,17 +605,33 @@ final class MockApi implements AutoCloseable {
     }
   }
 
-  private static ObjectNode rates() {
+  /** The stablecoins the mock offers and the networks of each (USDC: not on TRC20, TON or MANTLE). */
+  static final List<String> USDC_NETWORKS = Arrays.asList("BEP20", "SOL", "ARBITRUM", "AVAXC", "ERC20");
+
+  private static List<String> networksOf(String asset) {
+    return asset.equals("USDC") ? USDC_NETWORKS : NETWORKS;
+  }
+
+  private static ObjectNode assetRates(String asset) {
     ObjectNode r = F.objectNode();
+    r.put("asset", asset);
     for (String side : new String[] {"buy", "sell"}) {
       ObjectNode s = r.putObject(side);
       s.put("rate", side.equals("buy") ? "1.7050" : "1.6950").put("platformRate", "0.015");
       ObjectNode fees = s.putObject("networkFees");
-      for (String n : NETWORKS) fees.put(n, n.equals("ERC20") ? "5" : "1");
-      s.put("minUsdt", "15");
+      for (String n : networksOf(asset)) fees.put(n, n.equals("ERC20") ? "5" : "1");
+      s.put("minAmount", "15").put("minUsdt", "15");
     }
-    NETWORKS.forEach(r.putArray("buyNetworks")::add);
-    NETWORKS.stream().filter(n -> !n.equals("MANTLE")).forEach(r.putArray("sellNetworks")::add);
+    networksOf(asset).forEach(r.putArray("buyNetworks")::add);
+    networksOf(asset).stream().filter(n -> !n.equals("MANTLE")).forEach(r.putArray("sellNetworks")::add);
+    return r;
+  }
+
+  private static ObjectNode rates() {
+    ObjectNode r = assetRates("USDT");
+    ArrayNode assets = r.putArray("assets");
+    assets.add(assetRates("USDT"));
+    assets.add(assetRates("USDC"));
     r.put("ordersPaused", false).put("fetchedAt", Instant.now().toString());
     return r;
   }
@@ -622,20 +642,21 @@ final class MockApi implements AutoCloseable {
     BigDecimal amount = new BigDecimal(q.get("amount").asText());
     BigDecimal fee = new BigDecimal("0.985");
     ObjectNode body = F.objectNode();
-    body.put("id", q.get("id").asText()).put("side", q.get("side").asText()).put("network", q.get("network").asText());
+    String asset = q.get("asset").asText();
+    body.put("id", q.get("id").asText()).put("side", q.get("side").asText()).put("asset", asset).put("network", q.get("network").asText());
     ObjectNode send = body.putObject("send");
     ObjectNode receive = body.putObject("receive");
     if (buy) {
       send.put("amount", amount.setScale(2, RoundingMode.HALF_UP).toPlainString()).put("currency", "AZN");
       receive.put("amount", amount.divide(rate, 10, RoundingMode.HALF_UP).multiply(fee).subtract(BigDecimal.ONE).setScale(6, RoundingMode.HALF_UP).toPlainString())
-          .put("currency", "USDT");
+          .put("currency", asset);
     } else {
-      send.put("amount", amount.setScale(6, RoundingMode.HALF_UP).toPlainString()).put("currency", "USDT");
+      send.put("amount", amount.setScale(6, RoundingMode.HALF_UP).toPlainString()).put("currency", asset);
       receive.put("amount", amount.subtract(BigDecimal.ONE).multiply(rate).multiply(fee).setScale(2, RoundingMode.HALF_UP).toPlainString()).put("currency", "AZN");
     }
     body.put("rate", rate.setScale(4, RoundingMode.HALF_UP).toPlainString());
     ObjectNode fees = body.putObject("fees");
-    fees.putObject("network").put("amount", "1.000000").put("currency", "USDT");
+    fees.putObject("network").put("amount", "1.000000").put("currency", asset);
     fees.put("platformRate", "0.015");
     body.put("expiresAt", Instant.ofEpochMilli(q.get("expiresAt").asLong()).toString());
     return body;

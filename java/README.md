@@ -1,22 +1,22 @@
 # 2Pay SDK for Java
 
-The official client of the [2Pay B2B API](https://app.2pay.az/docs): buy and sell USDT for
-AZN from your own servers. It signs every request, retries what is safe to retry, keeps
+The official client of the [2Pay B2B API](https://app.2pay.az/docs): buy and sell stablecoins
+(USDT, USDC) for AZN from your own servers. It signs every request, retries what is safe to retry, keeps
 orders idempotent, verifies webhooks and gives you typed results and typed exceptions.
 
 - Java 11 or newer (`java.net.http`), one dependency: Jackson databind. Thread-safe.
-- Written for API version **1.8.0** (`Version.API_VERSION`); the full reference is at
+- Written for API version **1.9.0** (`Version.API_VERSION`); the full reference is at
   [app.2pay.az/docs](https://app.2pay.az/docs).
 
 ```xml
 <dependency>
   <groupId>az.2pay</groupId>
   <artifactId>twopay-sdk</artifactId>
-  <version>1.0.1</version>
+  <version>1.1.0</version>
 </dependency>
 ```
 
-Gradle: `implementation("az.2pay:twopay-sdk:1.0.1")`.
+Gradle: `implementation("az.2pay:twopay-sdk:1.1.0")`.
 
 > Keep the API secret on your servers. Never ship it in a browser, a mobile app or a
 > repository: load it from a secrets manager or an environment variable.
@@ -57,6 +57,24 @@ Order latest = twopay.orders().get("inv-20261215-0042"); // 2Pay id or your clie
 A sell is the same with `QuoteRequest.sell(usdt, network)`, `OrderRequest.sell(quoteId,
 clientOrderId)` and `PaymentRequest.txHash(hash)` in step 3. `getPaymentInstructions()`
 gives the exact USDT amount and 2Pay's deposit address; do not send while `isPaused()`.
+
+## Stablecoins
+
+A quote without an asset trades USDT, as before. USDC (Circle) is open to your company once
+2Pay opens it (in the sandbox, always); `rates.getAssets()` lists every stablecoin you can trade
+now, each with its own prices, fees, minimums and networks:
+
+```java
+rates.findAsset(Asset.USDC)
+    .filter(usdc -> usdc.getBuyNetworks().contains(Network.BEP20))
+    .ifPresent(usdc -> {
+      Quote q = twopay.quotes().create(QuoteRequest.buy(Asset.USDC, new BigDecimal("1700.00"), Network.BEP20));
+      // q.getAsset() == Asset.USDC; q.getReceive().getCurrency() == Currency.USDC; the order carries it too.
+    });
+```
+
+USDC is not on TRC20, TON or Mantle (`UNSUPPORTED_NETWORK`); a coin not open to you is
+`UNSUPPORTED_ASSET`.
 
 ## Every call
 

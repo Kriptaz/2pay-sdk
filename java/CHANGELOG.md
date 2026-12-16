@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.0 (2026-12-17)
+
+For 2Pay B2B API 1.9.0: stablecoins.
+
+- `QuoteRequest.buy(Asset, azn, network)` and `QuoteRequest.sell(Asset, amount, network)` (and
+  a constructor with `Asset`); without one the quote is USDT, as before.
+- `Quote.getAsset()` and `Order.getAsset()`; `Currency.USDC`.
+- `Rates.getAsset()` (USDT, the top-level prices), `Rates.getAssets()` and
+  `Rates.findAsset(Asset)`: every stablecoin you can trade now (`AssetRates`).
+  `SideRates.getMinAmount()`, the new name of `getMinUsdt()` (kept).
+- `Asset` enum (`UNKNOWN` for a coin this version does not know); `ErrorCode.UNSUPPORTED_ASSET`.
+
 ## 1.0.1 (2026-12-16)
 
 No code changes. The source now lives in the public repository

@@ -4,7 +4,7 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Kriptaz/2pay-sdk/badge)](https://scorecard.dev/viewer/?uri=github.com/Kriptaz/2pay-sdk)
 
 Official client libraries for the [2Pay](https://2pay.az) B2B API, with which banks, fintechs
-and payment companies buy and sell USDT for Azerbaijani manat (AZN) from their own systems.
+and payment companies buy and sell stablecoins (USDT, USDC) for Azerbaijani manat (AZN) from their own systems.
 
 | Language | Package | Needs | Folder |
 |---|---|---|---|
@@ -21,7 +21,7 @@ dotnet add package TwoPay.Sdk
 <dependency>
   <groupId>az.2pay</groupId>
   <artifactId>twopay-sdk</artifactId>
-  <version>1.0.1</version>
+  <version>1.1.0</version>
 </dependency>
 ```
 

@@ -5,21 +5,33 @@ namespace TwoPay.Sdk;
 
 /// <summary>Body of <c>POST /v1/quotes</c>.</summary>
 /// <param name="Side">Buy or sell.</param>
-/// <param name="Amount">Buy: AZN to pay (up to 2 decimals). Sell: USDT to send (up to 6). As text, e.g. <c>1700.00</c>.</param>
-/// <param name="Network">The USDT network.</param>
+/// <param name="Amount">Buy: AZN to pay (up to 2 decimals). Sell: the stablecoin to send (up to 6). As text, e.g. <c>1700.00</c>.</param>
+/// <param name="Network">The network.</param>
 public sealed record QuoteRequest(Side Side, string Amount, Network Network)
 {
+    /// <summary>The stablecoin; null (left out of the request) is USDT.</summary>
+    public Asset? Asset { get; init; }
+
     /// <summary>A buy of USDT for <paramref name="azn"/>.</summary>
     public static QuoteRequest ForBuy(decimal azn, Network network) => new(Side.Buy, azn.ToString(CultureInfo.InvariantCulture), network);
 
     /// <summary>A sale of <paramref name="usdt"/>.</summary>
     public static QuoteRequest ForSell(decimal usdt, Network network) => new(Side.Sell, usdt.ToString(CultureInfo.InvariantCulture), network);
+
+    /// <summary>A buy of the stablecoin <paramref name="asset"/> for <paramref name="azn"/>.</summary>
+    public static QuoteRequest ForBuy(Asset asset, decimal azn, Network network) => ForBuy(azn, network) with { Asset = Known(asset) };
+
+    /// <summary>A sale of <paramref name="amount"/> of the stablecoin <paramref name="asset"/>.</summary>
+    public static QuoteRequest ForSell(Asset asset, decimal amount, Network network) => ForSell(amount, network) with { Asset = Known(asset) };
+
+    private static Asset Known(Asset asset) =>
+        asset == Sdk.Asset.Unknown ? throw new ArgumentException("Unknown is not a stablecoin to ask for.", nameof(asset)) : asset;
 }
 
 /// <summary>Body of <c>POST /v1/orders</c>.</summary>
 /// <param name="QuoteId">The quote's id.</param>
 /// <param name="ClientOrderId">Your own id (1-64 of A-Z a-z 0-9 . _ : -): the same id with the same quote returns the same order.</param>
-/// <param name="WalletAddress">For a buy: where the USDT goes. Null for a sell.</param>
+/// <param name="WalletAddress">For a buy: where the stablecoin goes. Null for a sell.</param>
 public sealed record OrderRequest(string QuoteId, string ClientOrderId, string? WalletAddress = null)
 {
     /// <summary>A buy, paid out to <paramref name="walletAddress"/>.</summary>
@@ -47,7 +59,7 @@ public sealed record PaymentRequest
     /// <summary>A buy: the reference of your bank transfer.</summary>
     public static PaymentRequest ForReference(string reference) => new(Required(reference, nameof(reference)), null);
 
-    /// <summary>A sale: the hash of your USDT transfer.</summary>
+    /// <summary>A sale: the hash of your stablecoin transfer.</summary>
     public static PaymentRequest ForTxHash(string txHash) => new(null, Required(txHash, nameof(txHash)));
 
     private static string Required(string value, string name) =>

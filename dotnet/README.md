@@ -1,11 +1,11 @@
 # 2Pay SDK for .NET
 
-The official client of the [2Pay B2B API](https://app.2pay.az/docs): buy and sell USDT for
-AZN from your own servers. It signs every request, retries what is safe to retry, keeps
+The official client of the [2Pay B2B API](https://app.2pay.az/docs): buy and sell stablecoins
+(USDT, USDC) for AZN from your own servers. It signs every request, retries what is safe to retry, keeps
 orders idempotent, verifies webhooks and gives you typed results and typed exceptions.
 
 - .NET 8 or newer, no dependencies outside the framework. Thread-safe, async throughout.
-- Written for API version **1.8.0** (`SdkInfo.ApiVersion`); the full reference is at
+- Written for API version **1.9.0** (`SdkInfo.ApiVersion`); the full reference is at
   [app.2pay.az/docs](https://app.2pay.az/docs).
 
 ```bash
@@ -48,6 +48,24 @@ var latest = await twopay.Orders.GetAsync("inv-20261215-0042"); // 2Pay id or yo
 A sell is the same with `QuoteRequest.ForSell(usdt, network)`, `OrderRequest.ForSell(quoteId,
 clientOrderId)` and `PaymentRequest.ForTxHash(hash)` in step 3. `PaymentInstructions` gives
 the exact USDT amount and 2Pay's deposit address; do not send while `Paused` is `true`.
+
+## Stablecoins
+
+A quote without an asset trades USDT, as before. USDC (Circle) is open to your company once
+2Pay opens it (in the sandbox, always); `rates.Assets` lists every stablecoin you can trade now,
+each with its own prices, fees, minimums and networks:
+
+```csharp
+var usdc = rates.FindAsset(Asset.USDC);
+if (usdc is not null && usdc.BuyNetworks.Contains(Network.BEP20))
+{
+    var q = await twopay.Quotes.CreateAsync(QuoteRequest.ForBuy(Asset.USDC, 1700.00m, Network.BEP20));
+    // q.Asset == Asset.USDC; q.Receive.Currency == Currency.USDC; the order carries it too.
+}
+```
+
+USDC is not on TRC20, TON or Mantle (`UnsupportedNetwork`); a coin not open to you is
+`UnsupportedAsset`.
 
 With dependency injection, register one client as a singleton (it owns its `HttpClient`),
 or pass `TwoPayClientOptions.HttpClient` from `IHttpClientFactory`:

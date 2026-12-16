@@ -4,8 +4,8 @@ namespace TwoPay.Sdk;
 public static class SdkInfo
 {
     /// <summary>This SDK's version.</summary>
-    public const string SdkVersion = "1.0.1";
+    public const string SdkVersion = "1.1.0";
 
     /// <summary>The version of the 2Pay B2B API (its OpenAPI <c>info.version</c>) this SDK was written for.</summary>
-    public const string ApiVersion = "1.8.0";
+    public const string ApiVersion = "1.9.0";
 }

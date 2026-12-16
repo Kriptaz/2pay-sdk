@@ -63,6 +63,11 @@ internal static class LocalServer
 internal sealed class MockApi : IAsyncDisposable
 {
     private static readonly string[] Networks = { "TRC20", "BEP20", "SOL", "ARBITRUM", "AVAXC", "TON", "ERC20", "MANTLE" };
+
+    // USDC is not on TRC20, TON or MANTLE.
+    private static readonly string[] UsdcNetworks = { "BEP20", "SOL", "ARBITRUM", "AVAXC", "ERC20" };
+
+    private static string[] NetworksOf(string asset) => asset == "USDC" ? UsdcNetworks : Networks;
     private const long WindowMs = 5 * 60 * 1000;
 
     public sealed record Recorded(string Method, string Url, IReadOnlyDictionary<string, string> Headers, string Body)
@@ -321,14 +326,17 @@ internal sealed class MockApi : IAsyncDisposable
         var side = Text(input, "side");
         var amount = Text(input, "amount");
         var network = Text(input, "network");
+        var asset = input.ContainsKey("asset") ? Text(input, "asset") : "USDT";
         if (side is not ("buy" or "sell")) throw new HttpError(400, "VALIDATION_ERROR", "side: buy or sell");
+        if (asset is not ("USDT" or "USDC")) throw new HttpError(422, "UNSUPPORTED_ASSET", "asset: unsupported stablecoin (USDT or USDC)");
         var pattern = side == "buy" ? "^\\d{1,12}(\\.\\d{1,2})?$" : "^\\d{1,12}(\\.\\d{1,6})?$";
         if (amount is null || !Regex.IsMatch(amount, pattern)) throw new HttpError(400, "VALIDATION_ERROR", "amount: malformed");
-        if (network is null || !Networks.Contains(network)) throw new HttpError(422, "UNSUPPORTED_NETWORK", "Unsupported network");
+        if (network is null || !NetworksOf(asset).Contains(network)) throw new HttpError(422, "UNSUPPORTED_NETWORK", "Unsupported network");
         var q = new JsonObject
         {
             ["id"] = Guid.NewGuid().ToString(),
             ["side"] = side,
+            ["asset"] = asset,
             ["network"] = network,
             ["amount"] = amount,
             ["expiresAt"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + WindowMs,
@@ -372,6 +380,7 @@ internal sealed class MockApi : IAsyncDisposable
             ["clientOrderId"] = clientOrderId,
             ["side"] = (string)q["side"]!,
             ["status"] = "pending_payment",
+            ["asset"] = (string)q["asset"]!,
             ["network"] = (string)q["network"]!,
             ["walletAddress"] = buy ? wallet!.DeepClone() : null,
             ["send"] = quote["send"]!.DeepClone(),
@@ -493,7 +502,7 @@ internal sealed class MockApi : IAsyncDisposable
                         ["amount"] = adjusted
                             ? new JsonObject { ["amount"] = Math.Round(received * 1.6m, 2).ToString("F2", CultureInfo.InvariantCulture), ["currency"] = "AZN" }
                             : order["receive"]!.DeepClone(),
-                        ["usdt"] = new JsonObject { ["amount"] = received.ToString("F6", CultureInfo.InvariantCulture), ["currency"] = "USDT" },
+                        ["usdt"] = new JsonObject { ["amount"] = received.ToString("F6", CultureInfo.InvariantCulture), ["currency"] = (string)order["asset"]! },
                         ["adjusted"] = adjusted,
                     };
                 }
@@ -566,45 +575,55 @@ internal sealed class MockApi : IAsyncDisposable
         }
     }
 
-    private static JsonObject Rates()
+    private static JsonObject AssetRates(string asset)
     {
         JsonObject Side(string rate)
         {
             var fees = new JsonObject();
-            foreach (var n in Networks) fees[n] = n == "ERC20" ? "5" : "1";
-            return new JsonObject { ["rate"] = rate, ["platformRate"] = "0.015", ["networkFees"] = fees, ["minUsdt"] = "15" };
+            foreach (var n in NetworksOf(asset)) fees[n] = n == "ERC20" ? "5" : "1";
+            return new JsonObject { ["rate"] = rate, ["platformRate"] = "0.015", ["networkFees"] = fees, ["minAmount"] = "15", ["minUsdt"] = "15" };
         }
         return new JsonObject
         {
+            ["asset"] = asset,
             ["buy"] = Side("1.7050"),
             ["sell"] = Side("1.6950"),
-            ["buyNetworks"] = new JsonArray(Networks.Select(n => (JsonNode)JsonValue.Create(n)!).ToArray()),
-            ["sellNetworks"] = new JsonArray(Networks.Where(n => n != "MANTLE").Select(n => (JsonNode)JsonValue.Create(n)!).ToArray()),
-            ["ordersPaused"] = false,
-            ["fetchedAt"] = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture),
+            ["buyNetworks"] = new JsonArray(NetworksOf(asset).Select(n => (JsonNode)JsonValue.Create(n)!).ToArray()),
+            ["sellNetworks"] = new JsonArray(NetworksOf(asset).Where(n => n != "MANTLE").Select(n => (JsonNode)JsonValue.Create(n)!).ToArray()),
         };
+    }
+
+    private static JsonObject Rates()
+    {
+        var rates = AssetRates("USDT");
+        rates["assets"] = new JsonArray(AssetRates("USDT"), AssetRates("USDC"));
+        rates["ordersPaused"] = false;
+        rates["fetchedAt"] = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+        return rates;
     }
 
     private static JsonObject QuoteBody(JsonObject q)
     {
         var buy = (string)q["side"]! == "buy";
+        var asset = (string)q["asset"]!;
         var rate = buy ? 1.705m : 1.695m;
         var amount = decimal.Parse((string)q["amount"]!, CultureInfo.InvariantCulture);
         var send = buy
             ? new JsonObject { ["amount"] = amount.ToString("F2", CultureInfo.InvariantCulture), ["currency"] = "AZN" }
-            : new JsonObject { ["amount"] = amount.ToString("F6", CultureInfo.InvariantCulture), ["currency"] = "USDT" };
+            : new JsonObject { ["amount"] = amount.ToString("F6", CultureInfo.InvariantCulture), ["currency"] = asset };
         var receive = buy
-            ? new JsonObject { ["amount"] = (amount / rate * 0.985m - 1).ToString("F6", CultureInfo.InvariantCulture), ["currency"] = "USDT" }
+            ? new JsonObject { ["amount"] = (amount / rate * 0.985m - 1).ToString("F6", CultureInfo.InvariantCulture), ["currency"] = asset }
             : new JsonObject { ["amount"] = ((amount - 1) * rate * 0.985m).ToString("F2", CultureInfo.InvariantCulture), ["currency"] = "AZN" };
         return new JsonObject
         {
             ["id"] = (string)q["id"]!,
             ["side"] = (string)q["side"]!,
+            ["asset"] = asset,
             ["network"] = (string)q["network"]!,
             ["send"] = send,
             ["receive"] = receive,
             ["rate"] = rate.ToString("F4", CultureInfo.InvariantCulture),
-            ["fees"] = new JsonObject { ["network"] = new JsonObject { ["amount"] = "1.000000", ["currency"] = "USDT" }, ["platformRate"] = "0.015" },
+            ["fees"] = new JsonObject { ["network"] = new JsonObject { ["amount"] = "1.000000", ["currency"] = asset }, ["platformRate"] = "0.015" },
             ["expiresAt"] = DateTimeOffset.FromUnixTimeMilliseconds((long)q["expiresAt"]!).ToString("O", CultureInfo.InvariantCulture),
         };
     }

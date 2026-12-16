@@ -59,6 +59,7 @@ public sealed class ContractTests : IAsyncLifetime
     public void HasTheApisEnums()
     {
         Assert.Equal(Strings(Path(Schemas, "ErrorCode", "enum")), EnumValues.All<ErrorCode>());
+        Assert.Equal(Strings(Path(Schemas, "Asset", "enum")), EnumValues.All<Asset>());
         Assert.Equal(Strings(Path(Schemas, "Network", "enum")), EnumValues.All<Network>());
         Assert.Equal(Strings(Path(Schemas, "Status", "enum")), EnumValues.All<OrderStatus>());
         Assert.Equal(Strings(Path(Schemas, "Side", "enum")), EnumValues.All<Side>());
@@ -73,6 +74,7 @@ public sealed class ContractTests : IAsyncLifetime
         { "Money", typeof(Money) },
         { "Fees", typeof(Fees) },
         { "SideRates", typeof(SideRates) },
+        { "AssetRates", typeof(AssetRates) },
         { "Rates", typeof(Rates) },
         { "QuoteInput", typeof(QuoteRequest) },
         { "Quote", typeof(Quote) },

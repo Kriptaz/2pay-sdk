@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.0 (2026-12-17)
+
+For 2Pay B2B API 1.9.0: stablecoins.
+
+- `QuoteRequest.ForBuy(Asset, azn, network)` and `QuoteRequest.ForSell(Asset, amount, network)`,
+  or `QuoteRequest.Asset` with `with { Asset = Asset.USDC }`; without one the quote is USDT, as before.
+- `Quote.Asset` and `Order.Asset`; `Currency.USDC`.
+- `Rates.Asset` (USDT, the top-level prices), `Rates.Assets` and `Rates.FindAsset(Asset)`: every
+  stablecoin you can trade now (`AssetRates`). `SideRates.MinAmount`, the new name of `MinUsdt` (kept).
+- `Asset` enum (`Unknown` for a coin this version does not know); `ErrorCode.UnsupportedAsset`.
+
 ## 1.0.1 (2026-12-16)
 
 No code changes. The source now lives in the public repository

@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import az.twopay.sdk.model.Account;
 import az.twopay.sdk.model.ApiKey;
+import az.twopay.sdk.model.Asset;
+import az.twopay.sdk.model.AssetRates;
 import az.twopay.sdk.model.Currency;
 import az.twopay.sdk.model.Fees;
 import az.twopay.sdk.model.ListOrdersParams;
@@ -128,6 +130,7 @@ class ContractTest {
   @Test
   void hasTheApisEnums() {
     assertEquals(strings(SCHEMAS.path("ErrorCode").path("enum")), values(ErrorCode.class));
+    assertEquals(strings(SCHEMAS.path("Asset").path("enum")), values(Asset.class));
     assertEquals(strings(SCHEMAS.path("Network").path("enum")), values(Network.class));
     assertEquals(strings(SCHEMAS.path("Status").path("enum")), values(OrderStatus.class));
     assertEquals(strings(SCHEMAS.path("Side").path("enum")), values(Side.class));
@@ -143,6 +146,7 @@ class ContractTest {
         Arguments.of("Money", Money.class),
         Arguments.of("Fees", Fees.class),
         Arguments.of("SideRates", SideRates.class),
+        Arguments.of("AssetRates", AssetRates.class),
         Arguments.of("Rates", Rates.class),
         Arguments.of("QuoteInput", QuoteRequest.class),
         Arguments.of("Quote", Quote.class),

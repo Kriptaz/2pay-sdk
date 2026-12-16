@@ -6,7 +6,7 @@
 
   <groupId>az.2pay</groupId>
   <artifactId>twopay-sdk</artifactId>
-  <version>1.0.1</version>
+  <version>1.1.0</version>
   <packaging>jar</packaging>
 
   <name>2Pay SDK for Java</name>

@@ -13,7 +13,7 @@
     <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
 
     <PackageId>TwoPay.Sdk</PackageId>
-    <Version>1.0.1</Version>
+    <Version>1.1.0</Version>
     <Authors>2Pay</Authors>
     <Company>2Pay</Company>
     <Product>2Pay SDK for .NET</Product>

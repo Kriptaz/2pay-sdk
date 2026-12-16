@@ -17,7 +17,7 @@ public final class OrderRequest {
     this.walletAddress = walletAddress;
   }
 
-  /** A buy: 2Pay sends the USDT to {@code walletAddress} on the quote's network. */
+  /** A buy: 2Pay sends the quote's stablecoin to {@code walletAddress} on the quote's network. */
   public static OrderRequest buy(String quoteId, String clientOrderId, String walletAddress) {
     return new OrderRequest(quoteId, clientOrderId, Objects.requireNonNull(walletAddress, "walletAddress"));
   }
