@@ -55,10 +55,12 @@ app or a repository.
 ## Verifying a package
 
 Every release is built and published by [`release.yml`](.github/workflows/release.yml) in
-this repository, from a tag, after its tests pass and a maintainer approves the `release`
-environment. No one publishes from a laptop.
+this repository, from main or a release tag, after its tests pass and a maintainer approves
+the `release` environment. No one publishes from a laptop.
 
-- **npm:** published with [provenance](https://docs.npmjs.com/generating-provenance-statements):
+- **npm:** staged by the workflow with [provenance](https://docs.npmjs.com/generating-provenance-statements)
+  and installable only after a maintainer approves it on npmjs.com with two-factor
+  authentication ([staged publishing](https://docs.npmjs.com/staged-publishing)).
   `npm audit signatures` checks it, and the package page links to the commit and the run.
 - **Maven Central:** every file is signed with the 2Pay SDK key, fingerprint
   `E243 7245 C0F4 04FD BF3B  D4A9 5375 E641 24A6 A5EE` (on keyserver.ubuntu.com).
@@ -91,7 +93,8 @@ Raise the SDK's version (and its `SDK_VERSION` constant) and add a CHANGELOG ent
 request. After it is merged, a maintainer runs **Actions > Release > Run workflow** with the
 SDK, or pushes its tag (`typescript-v<version>`, `java-v<version>`, `dotnet-v<version>`); the
 version must equal the SDK's own, and each version is published once. The run waits for a
-reviewer of the `release` environment, then tests, builds, attests and publishes. See
+reviewer of the `release` environment, then tests, builds, attests and publishes (npm:
+stages, and a maintainer approves the staged version on npmjs.com). See
 [CONTRIBUTING.md](CONTRIBUTING.md) for the rest.
 
 ## Security
