@@ -34,8 +34,10 @@ on:
 
 permissions: {}
 
+# One release at a time per tag, and per SDK when run by hand (a newer run waiting for the
+# same group would otherwise replace one that is still waiting).
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.ref }}-${{ inputs.sdk || 'tag' }}
   cancel-in-progress: false
 
 jobs:
